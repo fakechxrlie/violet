@@ -57,7 +57,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // The radar push and config share routes are called by the game client;
-  // they need no session cookie, so they skip the proxy and its auth refresh.
-  matcher: ["/((?!api/radar|api/config|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // The radar push, config share and build download routes are called by the
+  // game client and loader; they need no session cookie, so they skip the
+  // proxy and its auth refresh.
+  matcher: ["/((?!api/radar|api/config|api/builds|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

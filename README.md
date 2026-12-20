@@ -57,3 +57,13 @@ The game client can upload a settings file and get a short code back:
 - Rows are stored in the `shared_configs` table ([`supabase/schema.sql`](supabase/schema.sql)) and expire after 30 days. Run the schema file in Supabase before the first upload.
 - The route works with the same keys as the live radar. It uses `SUPABASE_SERVICE_ROLE_KEY` when set, otherwise `NEXT_PUBLIC_SUPABASE_ANON_KEY` plus the row-level security policies on `shared_configs`.
 - `proxy.ts` skips `/api/config`, because the game client has no browser session.
+
+## Loader build downloads
+
+The VIOLET loader downloads the DLL after its Twinkeys license check passes:
+
+- Request: `POST /api/builds/download` with `{ "license_key": "VLT-...", "device_id": "...", "product": "cs2" | "deadlock" }`.
+- The route checks the key and device with Twinkeys (`/api/v1/validate`), checks that the key's plan includes that game (CS2, Deadlock, or Both), then returns a short-lived signed link (5 minutes) for the newest build in the private `builds` bucket.
+- It needs `SUPABASE_SERVICE_ROLE_KEY` (the Supabase `service_role` key) in Vercel and in `.env.local`. This key is server-only: never prefix it with `NEXT_PUBLIC_`.
+- `proxy.ts` skips `/api/builds`, because the loader has no browser session.
+- Optional: set `TWINKEYS_URL` to point the license check at another host. The default is `https://twinkeys.vercel.app`.
