@@ -1,0 +1,49 @@
+# VIOLET
+
+A dark, single-screen landing site built with the Next.js App Router, TypeScript, and Tailwind CSS. The wordmark is custom SVG; the metallic rotor is a lightweight, pre-rendered WebP, so the site does not need WebGL or remote fonts.
+
+The chrome mark is used in the navbar ([`public/violet-mark.webp`](public/violet-mark.webp)) and as the app icon ([`src/app/icon.png`](src/app/icon.png)). A transparent, flat-color version of the five-blade mark is available at [`public/violet-pinwheel.svg`](public/violet-pinwheel.svg) for custom chrome/material treatments.
+
+## Run locally
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). To verify a release, run `npm run build`, `npm run typecheck`, and `npm run lint`. Use `npm start` to serve the production build locally.
+
+## Prepare for launch
+
+Replace the `[PLACEHOLDER]` entries in [`src/lib/violet.ts`](src/lib/violet.ts):
+
+| Field | What to set |
+| --- | --- |
+| `violet.pitch` | Final one-line product pitch |
+| `violet.version` | Public release or build version |
+| `violet.downloadUrl` | Public HTTPS link to the download page or customer portal |
+| `editions[].name` | Display names for the Normal and Pro editions |
+| `licenses[].name` | Access lengths (3 days, 7 days, and 1 month) |
+| `licenses[].price` | Display price for each access length |
+| `licenses[].checkoutUrl.normal` | Hosted HTTPS checkout link for each Normal access length |
+| `licenses[].checkoutUrl.pro` | Hosted HTTPS checkout link for each Pro access length |
+
+Checkout opens the selected edition and access length’s hosted page when its link is set. The site does not collect payment details or provision licenses. Use a customer portal link if downloads require authentication, and never put provider secrets in `src/lib/violet.ts`.
+
+## Deploy
+
+Import the project in Vercel with the **Next.js** framework preset. The default build and output settings work without a `vercel.json`. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in the Vercel project's environment variables before the first deploy; accounts and the live radar need them. Do not add `.env.local` to git.
+
+## Live radar
+
+VIOLET can send live player positions to a small web radar:
+
+- The game sender calls `POST /api/radar/push` with `{ room, state }`. The shape and limits are in [`src/lib/radar/validate.ts`](src/lib/radar/validate.ts).
+- The route stamps the server time and forwards the snapshot to a Supabase Realtime broadcast channel (`radar:<room>`, event `state`).
+- Viewers open `/radar/<room>` and subscribe to that channel with the public Supabase key ([`src/components/radar-room.tsx`](src/components/radar-room.tsx)).
+- Radar images are in `public/radar/`; world-to-pixel data per map is in [`src/lib/radar/maps.ts`](src/lib/radar/maps.ts).
+- It needs the same `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` as the rest of the site, in `.env.local` and in Vercel. `SUPABASE_SERVICE_ROLE_KEY` is optional.
+
+Room codes are 6–16 lowercase letters or digits and work as the share key. The sender uses `https://violet.vercel.app/radar/<room>` as the share link.
+
+Share links on a room subdomain: `https://<room>.violet.vercel.app` cannot work because Vercel owns `vercel.app` and does not allow wildcard subdomains there. If you connect your own domain to the Vercel project (for example `violet.gg`), add the wildcard domain `*.violet.gg` in Vercel and set `RADAR_BASE_DOMAIN=violet.gg`. `https://<room>.violet.gg` then serves `/radar/<room>` (rewrite in [`src/proxy.ts`](src/proxy.ts)).
