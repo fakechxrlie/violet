@@ -126,3 +126,73 @@ create policy "shared configs are insertable"
   on public.shared_configs for insert
   to anon, authenticated
   with check (code ~ '^[a-z0-9]{6,16}$' and octet_length(data::text) <= 70000);
+
+-- Owner role and builds.
+-- The owner is marked in Supabase Auth app_metadata (only the server can set
+-- it): raw_app_meta_data = {"role":"owner"}. The helper below reads that value
+-- for the signed-in user, so row-level security does not depend on how fresh
+-- the browser's access token is.
+create or replace function public.is_owner() returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce((select (raw_app_meta_data ->> 'role') = 'owner' from auth.users where id = auth.uid()), false)
+$$;
+revoke all on function public.is_owner() from public;
+grant execute on function public.is_owner() to authenticated, anon;
+
+-- One row per uploaded DLL. The file itself lives in the private `builds`
+-- storage bucket at storage_path.
+create table if not exists public.builds (
+  id uuid primary key default gen_random_uuid(),
+  product text not null,
+  version text not null,
+  file_name text not null,
+  storage_path text not null unique,
+  size_bytes bigint not null default 0,
+  sha256 text not null default '',
+  notes text not null default '',
+  uploaded_by uuid references auth.users (id) on delete set null,
+  uploaded_by_email text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists builds_created_at_idx on public.builds (created_at desc);
+
+alter table public.builds enable row level security;
+
+drop policy if exists "builds are managed by the owner" on public.builds;
+create policy "builds are managed by the owner"
+  on public.builds for all
+  to authenticated
+  using (public.is_owner())
+  with check (public.is_owner());
+
+-- Private bucket for the build files. 50 MB limit matches the client check.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('builds', 'builds', false, 52428800)
+on conflict (id) do update set public = false, file_size_limit = 52428800;
+
+drop policy if exists "builds objects readable by owner" on storage.objects;
+create policy "builds objects readable by owner"
+  on storage.objects for select
+  to authenticated
+  using (bucket_id = 'builds' and public.is_owner());
+
+drop policy if exists "builds objects insertable by owner" on storage.objects;
+create policy "builds objects insertable by owner"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'builds' and public.is_owner());
+
+drop policy if exists "builds objects updatable by owner" on storage.objects;
+create policy "builds objects updatable by owner"
+  on storage.objects for update
+  to authenticated
+  using (bucket_id = 'builds' and public.is_owner())
+  with check (bucket_id = 'builds' and public.is_owner());
+
+drop policy if exists "builds objects deletable by owner" on storage.objects;
+create policy "builds objects deletable by owner"
+  on storage.objects for delete
+  to authenticated
+  using (bucket_id = 'builds' and public.is_owner());

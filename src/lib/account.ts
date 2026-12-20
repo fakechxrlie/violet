@@ -34,6 +34,7 @@ export type Account = {
   id: string;
   email: string;
   name: string;
+  role: "owner" | "user";
   createdAt: string;
   orders: Order[];
 };
@@ -179,11 +180,19 @@ async function fetchOrders(supabase: SupabaseClient, userId: string): Promise<Or
   return ((data ?? []) as OrderRow[]).map(toOrder);
 }
 
+// The owner role lives in Supabase app_metadata, which only the server can
+// change (never user_metadata). The same claim is checked by row-level
+// security on the builds table and the private builds storage bucket.
+export function isOwnerUser(user: User) {
+  return user.app_metadata?.role === "owner";
+}
+
 export async function accountFromUser(supabase: SupabaseClient, user: User): Promise<Account> {
   return {
     id: user.id,
     email: user.email ?? "",
     name: displayName(user),
+    role: isOwnerUser(user) ? "owner" : "user",
     createdAt: user.created_at,
     orders: await fetchOrders(supabase, user.id),
   };

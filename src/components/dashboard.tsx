@@ -5,15 +5,18 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useAccount } from "@/components/account-provider";
 import { ChromePinwheel, Icon } from "@/components/brand";
+import { BuildsPanel } from "@/components/builds-panel";
 import type { CancelOrderResult } from "@/app/actions/orders";
 import { formatDate, formatRemaining, isOrderPayable, orderRemaining, orderStatusLabel, type Order } from "@/lib/account";
 
-const sections = [
+const baseSections = [
   { id: "orders", number: "01", label: "Orders" },
   { id: "settings", number: "02", label: "Settings" },
 ] as const;
 
-type Section = (typeof sections)[number]["id"];
+const ownerSection = { id: "builds", number: "03", label: "Builds" } as const;
+
+type Section = (typeof baseSections)[number]["id"] | typeof ownerSection.id;
 
 function DashboardMasthead() {
   return (
@@ -160,9 +163,15 @@ function OrderRow({
 export function Dashboard() {
   const { account, ready, signOut, updateName, cancelOrder } = useAccount();
   const router = useRouter();
-  const [section, setSection] = useState<Section>("orders");
+  const [selectedSection, setSection] = useState<Section>("orders");
   const [saved, setSaved] = useState(false);
   const tabs = useRef<Partial<Record<Section, HTMLButtonElement | null>>>({});
+  const isOwner = account?.role === "owner";
+  const sections: readonly { id: Section; number: string; label: string }[] = isOwner
+    ? [...baseSections, ownerSection]
+    : baseSections;
+  // Builds is owner-only; fall back to Orders if the account loses the role.
+  const section: Section = !isOwner && selectedSection === "builds" ? "orders" : selectedSection;
 
   // One shared clock drives every countdown, and cancels an order as it runs out.
   const [now, setNow] = useState(() => Date.now());
@@ -374,6 +383,19 @@ export function Dashboard() {
                       in from.
                     </p>
                   </section>
+
+                  {isOwner && (
+                    <section
+                      className="dashboard-panel"
+                      id="panel-builds"
+                      role="tabpanel"
+                      tabIndex={0}
+                      aria-labelledby="tab-builds"
+                      hidden={section !== "builds"}
+                    >
+                      <BuildsPanel />
+                    </section>
+                  )}
                 </div>
               </div>
             </>
