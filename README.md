@@ -47,3 +47,13 @@ VIOLET can send live player positions to a small web radar:
 Room codes are 6–16 lowercase letters or digits and work as the share key. The sender uses `https://violet-eosin.vercel.app/radar/<room>` as the share link.
 
 Share links on a room subdomain: `https://<room>.violet-eosin.vercel.app` cannot work because Vercel owns `vercel.app` and does not allow wildcard subdomains there. If you connect your own domain to the Vercel project (for example `violet.gg`), add the wildcard domain `*.violet.gg` in Vercel and set `RADAR_BASE_DOMAIN=violet.gg`. `https://<room>.violet.gg` then serves `/radar/<room>` (rewrite in [`src/proxy.ts`](src/proxy.ts)).
+
+## Config sharing
+
+The game client can upload a settings file and get a short code back:
+
+- Upload: `POST /api/config` with `{ "config": { ... } }`. The reply is `{ "code": "ab12cd34" }` (8 lowercase letters or digits).
+- Download: `GET /api/config?code=ab12cd34`. The reply is `{ "config": { ... } }`.
+- Rows are stored in the `shared_configs` table ([`supabase/schema.sql`](supabase/schema.sql)) and expire after 30 days. Run the schema file in Supabase before the first upload.
+- The route works with the same keys as the live radar. It uses `SUPABASE_SERVICE_ROLE_KEY` when set, otherwise `NEXT_PUBLIC_SUPABASE_ANON_KEY` plus the row-level security policies on `shared_configs`.
+- `proxy.ts` skips `/api/config`, because the game client has no browser session.
