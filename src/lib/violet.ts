@@ -17,13 +17,13 @@ type Edition = {
 export const editions: readonly Edition[] = [
   {
     id: "normal",
-    name: "Normal",
-    summary: "Standard",
+    name: "CS2",
+    summary: "Counter-Strike 2",
   },
   {
     id: "pro",
-    name: "Pro",
-    summary: "Advanced",
+    name: "Deadlock",
+    summary: "Valve’s Deadlock",
   },
 ];
 
@@ -44,8 +44,8 @@ export const licenses: readonly License[] = [
     summary: "Short-term access.",
     price: "$5",
     checkoutUrl: {
-      normal: "[PLACEHOLDER: Normal 3-day hosted checkout URL]",
-      pro: "[PLACEHOLDER: Pro 3-day hosted checkout URL]",
+      normal: "[PLACEHOLDER: CS2 3-day hosted checkout URL]",
+      pro: "[PLACEHOLDER: Deadlock 3-day hosted checkout URL]",
     },
   },
   {
@@ -54,8 +54,8 @@ export const licenses: readonly License[] = [
     summary: "A full week of access.",
     price: "$10",
     checkoutUrl: {
-      normal: "[PLACEHOLDER: Normal 7-day hosted checkout URL]",
-      pro: "[PLACEHOLDER: Pro 7-day hosted checkout URL]",
+      normal: "[PLACEHOLDER: CS2 7-day hosted checkout URL]",
+      pro: "[PLACEHOLDER: Deadlock 7-day hosted checkout URL]",
     },
   },
   {
@@ -64,8 +64,8 @@ export const licenses: readonly License[] = [
     summary: "Extended access.",
     price: "$25",
     checkoutUrl: {
-      normal: "[PLACEHOLDER: Normal 1-month hosted checkout URL]",
-      pro: "[PLACEHOLDER: Pro 1-month hosted checkout URL]",
+      normal: "[PLACEHOLDER: CS2 1-month hosted checkout URL]",
+      pro: "[PLACEHOLDER: Deadlock 1-month hosted checkout URL]",
     },
   },
 ];

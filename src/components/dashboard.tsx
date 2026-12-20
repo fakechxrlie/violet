@@ -91,7 +91,7 @@ function OrderRow({
       <div className="order-details" id={`order-details-${order.id}`} hidden={!open}>
         <dl className="order-facts">
           <div>
-            <dt>Edition</dt>
+            <dt>Game</dt>
             <dd>{order.editionName}</dd>
           </div>
           <div>
@@ -249,7 +249,8 @@ export function Dashboard() {
             <div className="no-account">
               <h1>No account<span>.</span></h1>
               <p>
-                You’re not signed in. Accounts are created during checkout, so choose a license to get started.
+                You’re not signed in. Go back to the home page, then use the Sign in button to sign in or create an
+                account.
               </p>
               <Link className="action-button" href="/">
                 Back to VIOLET <Icon name="right" />

@@ -2,18 +2,22 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/brand";
-import { deleteBuild, downloadUrl, formatBytes, listBuilds, uploadBuild, type BuildRow } from "@/lib/builds";
+import {
+  BUILD_PRODUCTS,
+  deleteBuild,
+  downloadUrl,
+  formatBuildDate,
+  formatBytes,
+  listBuilds,
+  uploadBuild,
+  type BuildProduct,
+  type BuildProductId,
+  type BuildRow,
+} from "@/lib/builds";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-function formatDay(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
-}
-
-export function BuildsPanel() {
+function BuildPane({ game }: { game: BuildProduct }) {
   const [builds, setBuilds] = useState<BuildRow[] | null>(null);
-  const [product, setProduct] = useState("violet-cs2");
   const [version, setVersion] = useState("");
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -32,7 +36,7 @@ export function BuildsPanel() {
 
     const load = async () => {
       try {
-        const next = await listBuilds(supabaseBrowser());
+        const next = await listBuilds(supabaseBrowser(), game.product);
         if (!active) return;
         setBuilds(next);
         setError(null);
@@ -48,7 +52,7 @@ export function BuildsPanel() {
     return () => {
       active = false;
     };
-  }, [reloadToken]);
+  }, [game.product, reloadToken]);
 
   async function handleUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,8 +73,8 @@ export function BuildsPanel() {
       } = await supabase.auth.getUser();
       if (!user) throw new Error("Sign in again to upload builds.");
 
-      const saved = await uploadBuild(supabase, user, { product, version, notes, file });
-      setNotice(`Uploaded ${saved.product} ${saved.version} (${saved.file_name}).`);
+      const saved = await uploadBuild(supabase, user, { product: game.product, version, notes, file });
+      setNotice(`Uploaded ${game.label} ${saved.version} (${saved.file_name}).`);
       setVersion("");
       setNotes("");
       setFile(null);
@@ -123,23 +127,13 @@ export function BuildsPanel() {
 
   return (
     <>
-      <div className="panel-bar">
-        <span>Builds</span>
+      <div className="build-pane-head">
+        <h3>{game.label} builds</h3>
         <span>{builds ? `${String(builds.length).padStart(2, "0")} TOTAL` : "LOADING"}</span>
       </div>
 
       <form className="builds-form" onSubmit={handleUpload}>
         <div className="builds-grid">
-          <label className="field">
-            <span className="field-label">Product</span>
-            <input
-              type="text"
-              value={product}
-              maxLength={48}
-              placeholder="violet-cs2"
-              onChange={(event) => setProduct(event.target.value)}
-            />
-          </label>
           <label className="field">
             <span className="field-label">Version</span>
             <input
@@ -150,12 +144,9 @@ export function BuildsPanel() {
               onChange={(event) => setVersion(event.target.value)}
             />
           </label>
-        </div>
-
-        <div className="builds-grid">
           <label className="field">
             <span className="field-label">
-              DLL file <span className="field-optional">max 50 MB</span>
+              {game.label} DLL file <span className="field-optional">max 50 MB</span>
             </span>
             <input
               ref={fileRef}
@@ -164,19 +155,20 @@ export function BuildsPanel() {
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             />
           </label>
-          <label className="field">
-            <span className="field-label">
-              Notes <span className="field-optional">optional</span>
-            </span>
-            <input
-              type="text"
-              value={notes}
-              maxLength={200}
-              placeholder="What changed in this build"
-              onChange={(event) => setNotes(event.target.value)}
-            />
-          </label>
         </div>
+
+        <label className="field">
+          <span className="field-label">
+            Notes <span className="field-optional">optional</span>
+          </span>
+          <input
+            type="text"
+            value={notes}
+            maxLength={200}
+            placeholder="What changed in this build"
+            onChange={(event) => setNotes(event.target.value)}
+          />
+        </label>
 
         {error && (
           <p className="order-error" role="alert">
@@ -191,7 +183,7 @@ export function BuildsPanel() {
 
         <div className="builds-actions">
           <button className="order-action" type="submit" disabled={busy}>
-            {busy ? "Uploading…" : "Upload build"} <Icon name="download" />
+            {busy ? "Uploading…" : `Upload ${game.label} build`} <Icon name="download" />
           </button>
           <span className="order-note">Private bucket. Each download link lasts 60 seconds.</span>
         </div>
@@ -199,12 +191,12 @@ export function BuildsPanel() {
 
       {builds === null ? (
         <p className="dashboard-loading" role="status">
-          Loading builds…
+          Loading {game.label} builds…
         </p>
       ) : builds.length === 0 ? (
         <div className="empty-state">
-          <h3>No builds yet.</h3>
-          <p>Upload the current DLL and tag it with the product and version.</p>
+          <h3>No {game.label} builds yet.</h3>
+          <p>Upload the current {game.label} DLL and tag it with a version and notes.</p>
         </div>
       ) : (
         <ul className="order-list">
@@ -212,13 +204,13 @@ export function BuildsPanel() {
             <li className="build-row" key={build.id}>
               <div className="order-card-top">
                 <span className="order-title">
-                  {build.product} · {build.version}
+                  {game.label} · {build.version}
                 </span>
                 <span className="order-ref">{formatBytes(build.size_bytes)}</span>
               </div>
               <span className="order-meta">
                 <span className="order-price">{build.file_name}</span>
-                <span>Uploaded {formatDay(build.created_at)}</span>
+                <span>Uploaded {formatBuildDate(build.created_at)}</span>
                 {build.uploaded_by_email && <span>{build.uploaded_by_email}</span>}
               </span>
               {build.notes && <p className="order-note">{build.notes}</p>}
@@ -240,6 +232,39 @@ export function BuildsPanel() {
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+export function BuildsPanel() {
+  const [activeGame, setActiveGame] = useState<BuildProductId>("cs2");
+
+  return (
+    <>
+      <div className="panel-bar">
+        <span>Builds</span>
+        <span>{BUILD_PRODUCTS.length} GAMES</span>
+      </div>
+
+      <div className="build-tabs" aria-label="Build games">
+        {BUILD_PRODUCTS.map((game) => (
+          <button
+            key={game.id}
+            className="build-tab"
+            type="button"
+            aria-pressed={activeGame === game.id}
+            onClick={() => setActiveGame(game.id)}
+          >
+            {game.label}
+          </button>
+        ))}
+      </div>
+
+      {BUILD_PRODUCTS.map((game) => (
+        <section className="build-pane" key={game.id} hidden={activeGame !== game.id}>
+          <BuildPane game={game} />
+        </section>
+      ))}
     </>
   );
 }

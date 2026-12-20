@@ -196,3 +196,13 @@ create policy "builds objects deletable by owner"
   on storage.objects for delete
   to authenticated
   using (bucket_id = 'builds' and public.is_owner());
+
+-- Public update history for the landing page. The view exposes only safe
+-- fields (product, version, notes, created_at) and runs as its owner, so the
+-- builds table and the private bucket stay owner-only.
+drop view if exists public.build_updates;
+create view public.build_updates as
+  select product, version, notes, created_at
+  from public.builds;
+revoke all on public.build_updates from public;
+grant select on public.build_updates to anon, authenticated;

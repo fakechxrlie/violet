@@ -2,10 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useAccount } from "@/components/account-provider";
 import { ChromePinwheel, Icon, Pinwheel, RotorStudy, Wordmark } from "@/components/brand";
 import { TEST_ACCOUNT } from "@/lib/account";
+import {
+  BUILD_PRODUCTS,
+  formatBuildDate,
+  listRecentUpdates,
+  type BuildProductId,
+  type BuildUpdate,
+} from "@/lib/builds";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import { displayValue, editions, licenses, pitch, publicUrl, violet, type EditionId, type LicenseId } from "@/lib/violet";
 
 type CheckoutStep = "configure" | "auth" | "signin";
@@ -13,7 +21,7 @@ type CheckoutStep = "configure" | "auth" | "signin";
 const checkoutCopy: Record<CheckoutStep, { heading: string; description: string }> = {
   configure: {
     heading: "Get VIOLET",
-    description: "Choose an edition and access length to continue.",
+    description: "Choose a game and access length to continue.",
   },
   auth: {
     heading: "Create account",
@@ -26,12 +34,25 @@ const checkoutCopy: Record<CheckoutStep, { heading: string; description: string 
 };
 
 type AuthMode = "auth" | "signin";
+type AuthPurpose = "checkout" | "account";
+
+const accountCopy: Record<AuthMode, { heading: string; description: string }> = {
+  auth: {
+    heading: "Create account",
+    description: "Create a VIOLET account to manage your orders and licenses.",
+  },
+  signin: {
+    heading: "Welcome back",
+    description: "Sign in to your VIOLET account.",
+  },
+};
 
 const views = [
   { id: "overview", number: "01", label: "Overview" },
   { id: "features", number: "02", label: "Features" },
   { id: "pricing", number: "03", label: "Pricing" },
   { id: "faq", number: "04", label: "FAQ" },
+  { id: "updates", number: "05", label: "Updates" },
 ] as const;
 
 type View = (typeof views)[number]["id"];
@@ -102,7 +123,7 @@ function EditionOptions({
 }) {
   return (
     <fieldset className="edition-options">
-      <legend className="sr-only">Choose an edition</legend>
+      <legend className="sr-only">Choose a game</legend>
       {editions.map((edition) => (
         <label className="edition-option" key={edition.id}>
           <input
@@ -163,13 +184,13 @@ function FAQ() {
     { question: "What is VIOLET?", answer: pitch },
     {
       question: "Which access length should I choose?",
-      answer: "Choose 3 days for short-term access, 7 days for a full week, or 1 month for extended use. Normal and Pro use the same access lengths and prices.",
+      answer: "Choose 3 days for short-term access, 7 days for a full week, or 1 month for extended use. CS2 and Deadlock use the same access lengths and prices.",
     },
     {
       question: "How do I buy VIOLET?",
       answer: hasCheckout
-        ? "Choose your edition and access length in Pricing, then select Continue to checkout. You’ll create an account, or sign in, so your license and orders stay tied to you."
-        : "You can compare editions and access lengths in Pricing now. Purchases will be available once checkout is connected.",
+        ? "Choose your game and access length in Pricing, then select Continue to checkout. You’ll create an account, or sign in, so your license and orders stay tied to you."
+        : "You can compare games and access lengths in Pricing now. Purchases will be available once checkout is connected.",
     },
     {
       question: "Where can I download VIOLET?",
@@ -195,11 +216,80 @@ function FAQ() {
   );
 }
 
+function UpdateHistory() {
+  const [updates, setUpdates] = useState<Record<BuildProductId, BuildUpdate[] | null>>({
+    cs2: null,
+    deadlock: null,
+  });
+
+  useEffect(() => {
+    let active = true;
+
+    const load = async () => {
+      try {
+        const supabase = supabaseBrowser();
+        const entries = await Promise.all(
+          BUILD_PRODUCTS.map(async (game) => [game.id, await listRecentUpdates(supabase, game.product, 5)] as const),
+        );
+        if (!active) return;
+        const next: Record<BuildProductId, BuildUpdate[]> = { cs2: [], deadlock: [] };
+        for (const [id, rows] of entries) next[id] = rows;
+        setUpdates(next);
+      } catch {
+        if (!active) return;
+        setUpdates({ cs2: [], deadlock: [] });
+      }
+    };
+
+    void load();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <div className="updates-grid">
+      {BUILD_PRODUCTS.map((game) => {
+        const rows = updates[game.id];
+
+        return (
+          <div className="updates-column" key={game.id}>
+            <div className="console-label">
+              <span>{game.label}</span>
+              <span>LAST 5 UPDATES</span>
+            </div>
+            {rows === null ? (
+              <p className="updates-empty" role="status">Loading updates…</p>
+            ) : rows.length === 0 ? (
+              <p className="updates-empty">No {game.label} updates yet.</p>
+            ) : (
+              <ol className="update-list">
+                {rows.map((row, index) => (
+                  <li className="update-item" key={`${row.product}-${row.version}-${row.created_at}`}>
+                    <div className="update-head">
+                      <span className="update-number" aria-hidden="true">0{index + 1}</span>
+                      <strong className="update-version">{row.version}</strong>
+                      <span className="update-date">{formatBuildDate(row.created_at)}</span>
+                    </div>
+                    <p className="update-notes">{row.notes || "No notes for this update."}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function VioletSite() {
   const [activeView, setActiveView] = useState<View>("overview");
   const [selectedEdition, setSelectedEdition] = useState<EditionId>("normal");
   const [selectedLicense, setSelectedLicense] = useState<LicenseId>(licenses[0].id);
   const [checkoutStep, setCheckoutStep] = useState<CheckoutStep>("configure");
+  const [authPurpose, setAuthPurpose] = useState<AuthPurpose>("checkout");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authPending, setAuthPending] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -214,7 +304,17 @@ export function VioletSite() {
   const checkoutUrl = publicUrl(license.checkoutUrl[edition.id]);
 
   function openCheckout() {
+    setAuthPurpose("checkout");
     setCheckoutStep("configure");
+    setAuthError(null);
+    setOrderError(null);
+    checkout.current?.showModal();
+    checkoutTitle.current?.focus();
+  }
+
+  function openAccountAuth(step: AuthMode) {
+    setAuthPurpose("account");
+    setCheckoutStep(step);
     setAuthError(null);
     setOrderError(null);
     checkout.current?.showModal();
@@ -294,6 +394,11 @@ export function VioletSite() {
       return;
     }
 
+    if (authPurpose === "account") {
+      checkout.current?.close();
+      return;
+    }
+
     await completeOrder();
   }
 
@@ -343,11 +448,22 @@ export function VioletSite() {
           </button>
           <span className="masthead-edition">INDEPENDENT SOFTWARE</span>
           <div className="masthead-account">
-            {account && (
+            {account ? (
               <Link className="dashboard-button" href="/dashboard" aria-label="Open dashboard">
                 <Icon name="grid" />
                 <span>Dashboard</span>
               </Link>
+            ) : (
+              <button
+                className="dashboard-button"
+                type="button"
+                aria-haspopup="dialog"
+                aria-label="Sign in or create an account"
+                onClick={() => openAccountAuth("signin")}
+              >
+                <Icon name="user" />
+                <span>Sign in</span>
+              </button>
             )}
             <span className="masthead-status"><span className="status-light" aria-hidden="true" /> SYSTEM ONLINE</span>
           </div>
@@ -449,10 +565,10 @@ export function VioletSite() {
           hidden={activeView !== "pricing"}
         >
           <PanelIntro number="03" label="LICENSING" title="Pick your" accent="license.">
-            Choose your edition, then pick the access length that fits.
+            Choose CS2 or Deadlock, then pick the access length that fits.
           </PanelIntro>
           <div className="pricing-console">
-            <div className="console-label"><span>EDITION</span><span>02 OPTIONS</span></div>
+            <div className="console-label"><span>GAME</span><span>02 OPTIONS</span></div>
             <EditionOptions name="pricing-edition" selected={selectedEdition} onSelect={setSelectedEdition} />
             <div className="console-label duration-label"><span>ACCESS LENGTH</span><span>03 OPTIONS</span></div>
             <DurationOptions name="pricing-license" selected={selectedLicense} onSelect={setSelectedLicense} />
@@ -475,6 +591,20 @@ export function VioletSite() {
           </PanelIntro>
           <FAQ />
         </section>
+
+        <section
+          className="stage-panel inner-panel frame"
+          id="panel-updates"
+          role="tabpanel"
+          tabIndex={0}
+          aria-labelledby="tab-updates"
+          hidden={activeView !== "updates"}
+        >
+          <PanelIntro number="05" label="UPDATE HISTORY" title="Latest" accent="updates.">
+            The last five builds for CS2 and Deadlock, with the version and notes for each update.
+          </PanelIntro>
+          <UpdateHistory />
+        </section>
       </main>
 
       <dialog
@@ -495,18 +625,33 @@ export function VioletSite() {
           <div className="checkout-top flex items-center justify-between">
             <span className="checkout-kicker flex items-center">
               <Pinwheel />
-              {checkoutStep === "configure" ? "LICENSE ACCESS" : "ACCOUNT REQUIRED"}
+              {checkoutStep === "configure"
+                ? "LICENSE ACCESS"
+                : authPurpose === "account"
+                  ? "ACCOUNT ACCESS"
+                  : "ACCOUNT REQUIRED"}
             </span>
             <button className="close-button" type="button" aria-label="Close checkout" onClick={() => checkout.current?.close()}>
               <Icon name="close" />
             </button>
           </div>
-          <h2 id="checkout-title" ref={checkoutTitle} tabIndex={-1}>{checkoutCopy[checkoutStep].heading}<span>.</span></h2>
-          <p id="checkout-description" className="checkout-description">{checkoutCopy[checkoutStep].description}</p>
+          <h2 id="checkout-title" ref={checkoutTitle} tabIndex={-1}>
+            {(authPurpose === "account" && checkoutStep !== "configure"
+              ? accountCopy[checkoutStep]
+              : checkoutCopy[checkoutStep]
+            ).heading}
+            <span>.</span>
+          </h2>
+          <p id="checkout-description" className="checkout-description">
+            {(authPurpose === "account" && checkoutStep !== "configure"
+              ? accountCopy[checkoutStep]
+              : checkoutCopy[checkoutStep]
+            ).description}
+          </p>
 
           {checkoutStep === "configure" && (
             <>
-              <div className="console-label"><span>EDITION</span><span>{edition.name.toUpperCase()}</span></div>
+              <div className="console-label"><span>GAME</span><span>{edition.name.toUpperCase()}</span></div>
               <EditionOptions name="checkout-edition" selected={selectedEdition} onSelect={setSelectedEdition} />
               <div className="console-label duration-label"><span>ACCESS LENGTH</span><span>03 OPTIONS</span></div>
               <DurationOptions name="checkout-license" selected={selectedLicense} onSelect={setSelectedLicense} />
@@ -580,10 +725,14 @@ export function VioletSite() {
               <button className="action-button auth-submit" type="submit" disabled={authPending}>
                 {authPending
                   ? "Please wait"
-                  : checkoutStep === "auth"
-                    ? "Create account & continue"
-                    : "Sign in & continue"}
-                <Icon name="up-right" />
+                  : authPurpose === "account"
+                    ? checkoutStep === "auth"
+                      ? "Create account"
+                      : "Sign in"
+                    : checkoutStep === "auth"
+                      ? "Create account & continue"
+                      : "Sign in & continue"}
+                <Icon name={authPurpose === "account" ? "right" : "up-right"} />
               </button>
               <button
                 className="text-button auth-switch"
@@ -599,9 +748,11 @@ export function VioletSite() {
               {checkoutStep === "signin" && (
                 <p className="auth-hint">Test account: {TEST_ACCOUNT.email} · {TEST_ACCOUNT.password}</p>
               )}
-              <button className="checkout-back" type="button" onClick={() => goToStep("configure")}>
-                Back to license options
-              </button>
+              {authPurpose === "checkout" && (
+                <button className="checkout-back" type="button" onClick={() => goToStep("configure")}>
+                  Back to license options
+                </button>
+              )}
             </form>
           )}
 

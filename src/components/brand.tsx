@@ -40,6 +40,7 @@ type IconName =
   | "shield"
   | "download"
   | "grid"
+  | "user"
   | "check";
 
 const icons: Record<IconName, string> = {
@@ -52,6 +53,7 @@ const icons: Record<IconName, string> = {
   shield: "M10 2.5 16.5 5v5c0 3.1-2.4 6.2-6.5 7.5-4.1-1.3-6.5-4.4-6.5-7.5V5L10 2.5Z",
   download: "M10 3v10m-4-4 4 4 4-4M4 15v2h12v-2",
   grid: "M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z",
+  user: "M10 3a3.2 3.2 0 1 0 0 6.4A3.2 3.2 0 0 0 10 3ZM4 16.5c0-3 2.7-5 6-5s6 2 6 5",
   check: "m4 10.5 4.4 4.4L16 6.2",
 };
 

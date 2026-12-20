@@ -8,6 +8,27 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 export const BUILDS_BUCKET = "builds";
 export const MAX_BUILD_BYTES = 50 * 1024 * 1024;
 
+export type BuildProductId = "cs2" | "deadlock";
+
+export type BuildProduct = {
+  id: BuildProductId;
+  product: string;
+  label: string;
+};
+
+// One build product per game. The product value is stored on each build row.
+export const BUILD_PRODUCTS: readonly BuildProduct[] = [
+  { id: "cs2", product: "violet-cs2", label: "CS2" },
+  { id: "deadlock", product: "violet-deadlock", label: "Deadlock" },
+];
+
+export type BuildUpdate = {
+  product: string;
+  version: string;
+  notes: string;
+  created_at: string;
+};
+
 export type BuildRow = {
   id: string;
   product: string;
@@ -37,6 +58,12 @@ export function safeFileName(name: string) {
   return name.trim().replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
 }
 
+export function formatBuildDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
+}
+
 export function formatBytes(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
@@ -52,11 +79,12 @@ export async function sha256Hex(buffer: ArrayBuffer) {
     .join("");
 }
 
-export async function listBuilds(supabase: SupabaseClient): Promise<BuildRow[]> {
-  const { data, error } = await supabase
+export async function listBuilds(supabase: SupabaseClient, product?: string): Promise<BuildRow[]> {
+  const base = supabase
     .from("builds")
     .select(BUILD_COLUMNS)
     .order("created_at", { ascending: false });
+  const { data, error } = product ? await base.eq("product", product) : await base;
 
   if (error) {
     console.error("Could not load builds:", error.message);
@@ -64,6 +92,28 @@ export async function listBuilds(supabase: SupabaseClient): Promise<BuildRow[]> 
   }
 
   return (data ?? []) as BuildRow[];
+}
+
+// Public update history: reads the build_updates view (version, notes and date
+// only), newest first. Returns an empty list if the view is not ready yet.
+export async function listRecentUpdates(
+  supabase: SupabaseClient,
+  product: string,
+  limit = 5,
+): Promise<BuildUpdate[]> {
+  const { data, error } = await supabase
+    .from("build_updates")
+    .select("product, version, notes, created_at")
+    .eq("product", product)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    console.error("Could not load update history:", error.message);
+    return [];
+  }
+
+  return (data ?? []) as BuildUpdate[];
 }
 
 export type UploadBuildInput = {

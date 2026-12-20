@@ -1,5 +1,5 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import type { EditionId, LicenseId } from "@/lib/violet";
+import { editions, type EditionId, type LicenseId } from "@/lib/violet";
 
 // Accounts and sessions come from Supabase Auth. The display name lives in the
 // user's metadata and orders live in the public.orders table (see
@@ -98,7 +98,7 @@ export function toOrder(row: OrderRow): Order {
     id: row.reference,
     edition: row.edition as EditionId,
     license: row.license as LicenseId,
-    editionName: row.edition_name,
+    editionName: editions.find((edition) => edition.id === row.edition)?.name ?? row.edition_name,
     licenseName: row.license_name,
     price: row.price,
     status: row.status,
