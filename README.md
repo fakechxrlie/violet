@@ -44,6 +44,6 @@ VIOLET can send live player positions to a small web radar:
 - Radar images are in `public/radar/`; world-to-pixel data per map is in [`src/lib/radar/maps.ts`](src/lib/radar/maps.ts).
 - It needs the same `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` as the rest of the site, in `.env.local` and in Vercel. `SUPABASE_SERVICE_ROLE_KEY` is optional.
 
-Room codes are 6–16 lowercase letters or digits and work as the share key. The sender uses `https://violet.vercel.app/radar/<room>` as the share link.
+Room codes are 6–16 lowercase letters or digits and work as the share key. The sender uses `https://violet-eosin.vercel.app/radar/<room>` as the share link.
 
-Share links on a room subdomain: `https://<room>.violet.vercel.app` cannot work because Vercel owns `vercel.app` and does not allow wildcard subdomains there. If you connect your own domain to the Vercel project (for example `violet.gg`), add the wildcard domain `*.violet.gg` in Vercel and set `RADAR_BASE_DOMAIN=violet.gg`. `https://<room>.violet.gg` then serves `/radar/<room>` (rewrite in [`src/proxy.ts`](src/proxy.ts)).
+Share links on a room subdomain: `https://<room>.violet-eosin.vercel.app` cannot work because Vercel owns `vercel.app` and does not allow wildcard subdomains there. If you connect your own domain to the Vercel project (for example `violet.gg`), add the wildcard domain `*.violet.gg` in Vercel and set `RADAR_BASE_DOMAIN=violet.gg`. `https://<room>.violet.gg` then serves `/radar/<room>` (rewrite in [`src/proxy.ts`](src/proxy.ts)).
