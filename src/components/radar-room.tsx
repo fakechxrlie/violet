@@ -27,6 +27,11 @@ const TEAM_COLOR: Record<RadarTeam, string> = {
   3: "#ba97ff",
 };
 
+type RadarOptions = { icons: boolean; names: boolean; health: boolean };
+
+const DEFAULT_OPTIONS: RadarOptions = { icons: true, names: true, health: true };
+const OPTIONS_KEY = "violet-radar-options";
+
 type Connection = "connecting" | "ready" | "error";
 
 type Tone = "live" | "waiting" | "error";
@@ -75,8 +80,9 @@ function drawDot(
   color: string,
   hp: number,
   isLocal: boolean,
+  showHealth: boolean,
 ) {
-  drawRing(ctx, x, y, radius + 5, color, hp);
+  if (showHealth) drawRing(ctx, x, y, radius + 5, color, hp);
 
   ctx.beginPath();
   ctx.arc(x, y, radius + 2, 0, Math.PI * 2);
@@ -96,12 +102,38 @@ function drawDot(
   }
 }
 
+function drawName(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  name: string,
+) {
+  const chars = Array.from(name);
+  const label = chars.length > 16 ? `${chars.slice(0, 15).join("")}…` : name;
+  ctx.save();
+  ctx.font = '600 22px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  const half = ctx.measureText(label).width / 2 + 8;
+  const lx = Math.max(half, Math.min(RADAR_SIZE - half, x));
+  const ly = Math.max(32, y - radius - 14);
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = "rgba(8, 8, 10, .92)";
+  ctx.strokeText(label, lx, ly);
+  ctx.fillStyle = "#f2ecff";
+  ctx.fillText(label, lx, ly);
+  ctx.restore();
+}
+
 function drawRadar(
   canvas: HTMLCanvasElement,
   pixels: number,
   map: RadarMap | null,
   image: HTMLImageElement | null,
   state: RadarState | null,
+  options: RadarOptions,
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -170,10 +202,16 @@ function drawRadar(
   }
 
   // Other players: alive players from the entity list, both teams.
+  const labels: { x: number; y: number; radius: number; name: string }[] = [];
   for (const player of state.players) {
     const p = worldToRadar(map, player.x, player.y);
     if (p.x < -40 || p.x > RADAR_SIZE + 40 || p.y < -40 || p.y > RADAR_SIZE + 40) continue;
-    drawDot(ctx, p.x, p.y, 7.5, TEAM_COLOR[player.team], player.hp, false);
+    if (options.icons) {
+      drawDot(ctx, p.x, p.y, 7.5, TEAM_COLOR[player.team], player.hp, false, options.health);
+    }
+    if (options.names && player.name) {
+      labels.push({ x: p.x, y: p.y, radius: 7.5, name: player.name });
+    }
   }
 
   // Local player: view cone first, then the dot on top.
@@ -205,7 +243,15 @@ function drawRadar(
     }
     ctx.restore();
 
-    drawDot(ctx, me.x, me.y, 9.5, TEAM_COLOR[state.me.team], state.me.hp, true);
+    drawDot(ctx, me.x, me.y, 9.5, TEAM_COLOR[state.me.team], state.me.hp, true, options.health);
+    if (options.names) {
+      labels.push({ x: me.x, y: me.y, radius: 9.5, name: state.me.name || "You" });
+    }
+  }
+
+  // Names go last so dots and the view cone never cover them.
+  for (const label of labels) {
+    drawName(ctx, label.x, label.y, label.radius, label.name);
   }
 }
 
@@ -213,10 +259,12 @@ export function RadarCanvas({
   map,
   state,
   label,
+  options,
 }: {
   map: RadarMap | null;
   state: RadarState | null;
   label: string;
+  options: RadarOptions;
 }) {
   const [wrap, setWrap] = useState<HTMLDivElement | null>(null);
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -255,8 +303,8 @@ export function RadarCanvas({
 
   useEffect(() => {
     if (!canvas || size <= 0) return;
-    drawRadar(canvas, size, map, image, state);
-  }, [canvas, size, map, image, state]);
+    drawRadar(canvas, size, map, image, state, options);
+  }, [canvas, size, map, image, state, options]);
 
   return (
     <div className="radar-canvas-wrap" ref={setWrap}>
@@ -314,6 +362,7 @@ export function RadarRoom({ code }: { code: string }) {
   const [connection, setConnection] = useState<{ room: string; status: Connection } | null>(null);
   const [now, setNow] = useState<number>(() => Date.now());
   const [copied, setCopied] = useState(false);
+  const [options, setOptions] = useState<RadarOptions>(DEFAULT_OPTIONS);
 
   const radar = room && feed?.room === room ? feed.state : null;
   const receivedAt = room && feed?.room === room ? feed.at : null;
@@ -368,6 +417,37 @@ export function RadarRoom({ code }: { code: string }) {
     const id = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(id);
   }, []);
+
+  // Restore the map overlay switches saved in this browser.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(OPTIONS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Partial<RadarOptions>;
+      const timer = window.setTimeout(() => {
+        setOptions({
+          icons: typeof saved.icons === "boolean" ? saved.icons : DEFAULT_OPTIONS.icons,
+          names: typeof saved.names === "boolean" ? saved.names : DEFAULT_OPTIONS.names,
+          health: typeof saved.health === "boolean" ? saved.health : DEFAULT_OPTIONS.health,
+        });
+      }, 0);
+      return () => window.clearTimeout(timer);
+    } catch {
+      // Ignore bad or blocked local storage.
+    }
+  }, []);
+
+  function toggleOption(key: keyof RadarOptions) {
+    setOptions((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        window.localStorage.setItem(OPTIONS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore blocked local storage.
+      }
+      return next;
+    });
+  }
 
   const map = useMemo(() => radarMap(radar?.map), [radar?.map]);
   const deadlock = map?.game === "deadlock";
@@ -494,7 +574,7 @@ export function RadarRoom({ code }: { code: string }) {
             </div>
 
             <div className="radar-stage">
-              <RadarCanvas map={map} state={fresh ? radar : null} label={canvasLabel} />
+              <RadarCanvas map={map} state={fresh ? radar : null} label={canvasLabel} options={options} />
               {overlay && (
                 <div className="radar-overlay" role="status">
                   <strong>{overlay.title}</strong>
@@ -521,6 +601,31 @@ export function RadarRoom({ code }: { code: string }) {
           </section>
 
           <aside className="radar-side" aria-label="Match telemetry">
+            <section className="radar-options" aria-label="Radar display">
+              <div className="panel-bar">
+                <span>Display</span>
+                <span>Map</span>
+              </div>
+              <div className="radar-options-list">
+                {(
+                  [
+                    ["icons", "Player icons"],
+                    ["names", "Player names"],
+                    ["health", "Health"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label className="radar-toggle" key={key}>
+                    <input
+                      type="checkbox"
+                      checked={options[key]}
+                      onChange={() => toggleOption(key)}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </section>
+
             <div className="panel-bar">
               <span>Telemetry</span>
               <span>{tag}</span>

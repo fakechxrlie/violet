@@ -2425,6 +2425,76 @@ button:not(:disabled) {
   min-width: 0;
 }
 
+.radar-options {
+  border: 1px solid var(--edge);
+  background: #0d0b13;
+}
+
+.radar-options .panel-bar {
+  padding: 12px 14px;
+}
+
+.radar-options-list {
+  display: grid;
+  gap: 2px;
+  padding: 8px 14px 12px;
+  border-top: 1px solid var(--edge);
+}
+
+.radar-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 5px;
+  color: #cdbfdc;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.radar-toggle input {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: #0b0a10;
+  cursor: pointer;
+  appearance: none;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.radar-toggle input::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #6a6178;
+  content: "";
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.radar-toggle input:checked {
+  border-color: #b08aff;
+  background: #2a1b3f;
+}
+
+.radar-toggle input:checked::after {
+  background: #d9c8ff;
+  transform: translateX(12px);
+}
+
+.radar-toggle input:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
 .radar-facts {
   display: grid;
   border-top: 1px solid var(--edge);

@@ -11,8 +11,8 @@ const MAX_COORD = 200_000;
 export type RadarTeam = 2 | 3;
 
 export type RadarVec = { x: number; y: number };
-export type RadarLocal = RadarVec & { yaw: number; hp: number; team: RadarTeam };
-export type RadarPlayer = RadarVec & { hp: number; team: RadarTeam };
+export type RadarLocal = RadarVec & { yaw: number; hp: number; team: RadarTeam; name?: string };
+export type RadarPlayer = RadarVec & { hp: number; team: RadarTeam; name?: string };
 
 export type RadarState = {
   map: string;
@@ -55,6 +55,18 @@ function team(value: unknown): RadarTeam | null {
   return value === 2 || value === 3 ? value : null;
 }
 
+// Player names are optional and untrusted. Keep one clean line, max 24 code points.
+function playerName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const clean = value
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return undefined;
+  const chars = Array.from(clean);
+  return (chars.length > 24 ? chars.slice(0, 24).join("") : chars.join("")).trim() || undefined;
+}
+
 function vec(value: unknown): RadarVec | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
@@ -86,13 +98,17 @@ export function normalizeRadarState(input: unknown): RadarState | null {
       const pHp = health(rawPlayer.hp);
       const pTeam = team(rawPlayer.team);
       if (!pVec || pHp === null || pTeam === null) continue;
-      players.push({ x: pVec.x, y: pVec.y, hp: pHp, team: pTeam });
+      const pName = playerName(rawPlayer.name);
+      players.push(pName ? { x: pVec.x, y: pVec.y, hp: pHp, team: pTeam, name: pName } : { x: pVec.x, y: pVec.y, hp: pHp, team: pTeam });
     }
   }
 
+  const meName = playerName(rawMe.name);
   const state: RadarState = {
     map: raw.map,
-    me: { x: meVec.x, y: meVec.y, yaw: meYaw, hp: meHp, team: meTeam },
+    me: meName
+      ? { x: meVec.x, y: meVec.y, yaw: meYaw, hp: meHp, team: meTeam, name: meName }
+      : { x: meVec.x, y: meVec.y, yaw: meYaw, hp: meHp, team: meTeam },
     players,
     bomb: vec(raw.bomb),
   };
