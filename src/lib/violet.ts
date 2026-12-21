@@ -6,7 +6,7 @@ export const violet = {
   downloadUrl: "[PLACEHOLDER: VIOLET download or customer portal URL]",
 } as const;
 
-export type EditionId = "normal" | "pro";
+export type EditionId = "normal" | "pro" | "both";
 
 type Edition = {
   id: EditionId;
@@ -25,47 +25,55 @@ export const editions: readonly Edition[] = [
     name: "Deadlock",
     summary: "Valve’s Deadlock",
   },
+  {
+    id: "both",
+    name: "Both",
+    summary: "CS2 and Deadlock",
+  },
 ];
 
-export type LicenseId = "3-days" | "7-days" | "1-month";
+export type LicenseId = "1-week" | "2-weeks" | "1-month";
 
 type License = {
   id: LicenseId;
   name: string;
   summary: string;
-  price: string;
+  price: Record<EditionId, string>;
   checkoutUrl: Record<EditionId, string>;
 };
 
 export const licenses: readonly License[] = [
   {
-    id: "3-days",
-    name: "3 days",
-    summary: "Short-term access.",
-    price: "$5",
+    id: "1-week",
+    name: "1 week",
+    summary: "Seven days of access.",
+    price: { normal: "$5", pro: "$5", both: "$7" },
     checkoutUrl: {
-      normal: "[PLACEHOLDER: CS2 3-day hosted checkout URL]",
-      pro: "[PLACEHOLDER: Deadlock 3-day hosted checkout URL]",
+      normal: "[PLACEHOLDER: CS2 1-week hosted checkout URL]",
+      pro: "[PLACEHOLDER: Deadlock 1-week hosted checkout URL]",
+      both: "[PLACEHOLDER: both games 1-week hosted checkout URL]",
     },
   },
   {
-    id: "7-days",
-    name: "7 days",
-    summary: "A full week of access.",
-    price: "$10",
+    id: "2-weeks",
+    name: "2 weeks",
+    summary: "Fourteen days of access.",
+    price: { normal: "$8", pro: "$8", both: "$12" },
     checkoutUrl: {
-      normal: "[PLACEHOLDER: CS2 7-day hosted checkout URL]",
-      pro: "[PLACEHOLDER: Deadlock 7-day hosted checkout URL]",
+      normal: "[PLACEHOLDER: CS2 2-week hosted checkout URL]",
+      pro: "[PLACEHOLDER: Deadlock 2-week hosted checkout URL]",
+      both: "[PLACEHOLDER: both games 2-week hosted checkout URL]",
     },
   },
   {
     id: "1-month",
     name: "1 month",
-    summary: "Extended access.",
-    price: "$25",
+    summary: "Thirty days of access.",
+    price: { normal: "$14", pro: "$14", both: "$20" },
     checkoutUrl: {
       normal: "[PLACEHOLDER: CS2 1-month hosted checkout URL]",
       pro: "[PLACEHOLDER: Deadlock 1-month hosted checkout URL]",
+      both: "[PLACEHOLDER: both games 1-month hosted checkout URL]",
     },
   },
 ];

@@ -35,7 +35,7 @@ export async function placeOrder(input: {
       license: license.id,
       edition_name: edition.name,
       license_name: license.name,
-      price: license.price,
+      price: license.price[edition.id],
       status: "payment_required",
       checkout_url: publicUrl(license.checkoutUrl[edition.id]),
     })

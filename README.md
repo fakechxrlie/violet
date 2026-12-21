@@ -22,11 +22,12 @@ Replace the `[PLACEHOLDER]` entries in [`src/lib/violet.ts`](src/lib/violet.ts):
 | `violet.pitch` | Final one-line product pitch |
 | `violet.version` | Public release or build version |
 | `violet.downloadUrl` | Public HTTPS link to the download page or customer portal |
-| `editions[].name` | Display names for the CS2 and Deadlock editions |
-| `licenses[].name` | Access lengths (3 days, 7 days, and 1 month) |
-| `licenses[].price` | Display price for each access length |
+| `editions[].name` | Display names for the CS2, Deadlock and both-games editions |
+| `licenses[].name` | Access lengths (1 week, 2 weeks, and 1 month) |
+| `licenses[].price` | Display price for each access length, per edition |
 | `licenses[].checkoutUrl.normal` | Hosted HTTPS checkout link for each CS2 access length |
 | `licenses[].checkoutUrl.pro` | Hosted HTTPS checkout link for each Deadlock access length |
+| `licenses[].checkoutUrl.both` | Hosted HTTPS checkout link for each both-games access length |
 
 Checkout opens the selected edition and access length’s hosted page when its link is set. The site does not collect payment details or provision licenses. Use a customer portal link if downloads require authentication, and never put provider secrets in `src/lib/violet.ts`.
 

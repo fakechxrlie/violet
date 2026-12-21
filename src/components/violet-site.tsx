@@ -60,18 +60,18 @@ type View = (typeof views)[number]["id"];
 const principles = [
   {
     icon: "shield",
-    name: "Safety first.",
-    description: "Protect the work before adding speed. Clear states and predictable behavior keep risk visible.",
+    name: "Aim Assist and Aimbot.",
+    description: "Aim Assist amplifies your aim and helps your shot stay on point while looking legit. Traditional aimbots are included too if you prefer those instead.",
   },
   {
     icon: "control",
-    name: "Control stays yours.",
-    description: "Put controls where they’re needed and make choices explicit. The software should follow your lead.",
+    name: "ESP and Web Radar.",
+    description: "ESP draws players, health and distance, and scales with range. Web Radar shows the same match on this site in a room link you can open on another screen.",
   },
   {
     icon: "speed",
-    name: "Performance by design.",
-    description: "Keep the path from intent to action short. Speed is part of the product, not an afterthought.",
+    name: "Configs.",
+    description: "Save your settings to a config, and share it with a short code.",
   },
 ] as const;
 
@@ -147,10 +147,12 @@ function EditionOptions({
 
 function DurationOptions({
   name,
+  edition,
   selected,
   onSelect,
 }: {
   name: string;
+  edition: EditionId;
   selected: LicenseId;
   onSelect: (id: LicenseId) => void;
 }) {
@@ -172,7 +174,7 @@ function DurationOptions({
             <strong>{license.name}</strong>
             <span>{license.summary}</span>
           </span>
-          <span className="plan-price">{license.price}</span>
+          <span className="plan-price">{license.price[edition]}</span>
         </label>
       ))}
     </fieldset>
@@ -181,15 +183,15 @@ function DurationOptions({
 
 function FAQ() {
   const questions: { question: string; answer: ReactNode }[] = [
-    { question: "What is VIOLET?", answer: pitch },
+    { question: "What is VIOLET?", answer: "VIOLET is a software client for CS2 and Deadlock. It adds aim assist, ESP, auto parry, a web radar and config sharing." },
     {
       question: "Which access length should I choose?",
-      answer: "Choose 3 days for short-term access, 7 days for a full week, or 1 month for extended use. CS2 and Deadlock use the same access lengths and prices.",
+      answer: "For one game, 1 week is $5, 2 weeks is $8 and 1 month is $14. Both games together are $7, $12 and $20.",
     },
     {
       question: "How do I buy VIOLET?",
       answer: hasCheckout
-        ? "Choose your game and access length in Pricing, then select Continue to checkout. You’ll create an account, or sign in, so your license and orders stay tied to you."
+        ? "Pick your game and access length, then select Continue to checkout. You need an account so your license and orders stay tied to you."
         : "You can compare games and access lengths in Pricing now. Purchases will be available once checkout is connected.",
     },
     {
@@ -539,8 +541,8 @@ export function VioletSite() {
           aria-labelledby="tab-features"
           hidden={activeView !== "features"}
         >
-          <PanelIntro number="02" label="DESIGN PRINCIPLES" title="Less, by" accent="design.">
-            Software built for safety, control, and performance. These priorities shape every part of VIOLET.
+          <PanelIntro number="02" label="FEATURES" title="What VIOLET" accent="does.">
+            One client for CS2 and Deadlock. These are the main parts of it.
           </PanelIntro>
           <ol className="principles-list">
             {principles.map((principle, index) => (
@@ -565,13 +567,13 @@ export function VioletSite() {
           hidden={activeView !== "pricing"}
         >
           <PanelIntro number="03" label="LICENSING" title="Pick your" accent="license.">
-            Choose CS2 or Deadlock, then pick the access length that fits.
+            Choose CS2, Deadlock or both, then pick the access length that fits.
           </PanelIntro>
           <div className="pricing-console">
-            <div className="console-label"><span>GAME</span><span>02 OPTIONS</span></div>
+            <div className="console-label"><span>GAME</span><span>03 OPTIONS</span></div>
             <EditionOptions name="pricing-edition" selected={selectedEdition} onSelect={setSelectedEdition} />
             <div className="console-label duration-label"><span>ACCESS LENGTH</span><span>03 OPTIONS</span></div>
-            <DurationOptions name="pricing-license" selected={selectedLicense} onSelect={setSelectedLicense} />
+            <DurationOptions name="pricing-license" edition={selectedEdition} selected={selectedLicense} onSelect={setSelectedLicense} />
             <button className="action-button pricing-action" type="button" aria-haspopup="dialog" onClick={openCheckout}>
               Get Violet <Icon name="up-right" />
             </button>
@@ -586,8 +588,8 @@ export function VioletSite() {
           aria-labelledby="tab-faq"
           hidden={activeView !== "faq"}
         >
-          <PanelIntro number="04" label="FAQ" title="Good to" accent="know.">
-            The basics, from choosing a license to getting your download.
+          <PanelIntro number="04" label="FAQ" title="Common" accent="questions.">
+            Short answers about the license, checkout and download.
           </PanelIntro>
           <FAQ />
         </section>
@@ -654,7 +656,7 @@ export function VioletSite() {
               <div className="console-label"><span>GAME</span><span>{edition.name.toUpperCase()}</span></div>
               <EditionOptions name="checkout-edition" selected={selectedEdition} onSelect={setSelectedEdition} />
               <div className="console-label duration-label"><span>ACCESS LENGTH</span><span>03 OPTIONS</span></div>
-              <DurationOptions name="checkout-license" selected={selectedLicense} onSelect={setSelectedLicense} />
+              <DurationOptions name="checkout-license" edition={selectedEdition} selected={selectedLicense} onSelect={setSelectedLicense} />
               <button className="action-button checkout-action" type="button" onClick={handlePurchase}>
                 Continue to checkout <Icon name="up-right" />
               </button>
