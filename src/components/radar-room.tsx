@@ -265,12 +265,27 @@ export function RadarCanvas({
   );
 }
 
-function TeamRoster({ team, players }: { team: RadarTeam; players: RadarState["players"] }) {
+function TeamRoster({
+  team,
+  players,
+  deadlock,
+}: {
+  team: RadarTeam;
+  players: RadarState["players"];
+  deadlock: boolean;
+}) {
   const members = players.filter((player) => player.team === team);
+  const label = deadlock
+    ? team === 2
+      ? "Amber"
+      : "Sapphire"
+    : team === 2
+      ? "Terrorists"
+      : "Counter-Terrorists";
   return (
     <div className="radar-team" data-team={team === 2 ? "T" : "CT"}>
       <span className="radar-team-head">
-        {team === 2 ? "Terrorists" : "Counter-Terrorists"}
+        {label}
         <em>{members.length}</em>
       </span>
       {members.length === 0 ? (
@@ -355,6 +370,7 @@ export function RadarRoom({ code }: { code: string }) {
   }, []);
 
   const map = useMemo(() => radarMap(radar?.map), [radar?.map]);
+  const deadlock = map?.game === "deadlock";
   const ageMs = receivedAt === null ? null : Math.max(0, now - receivedAt);
   const fresh = ageMs !== null && ageMs < STALE_MS;
 
@@ -395,7 +411,7 @@ export function RadarRoom({ code }: { code: string }) {
         }
       : {
           title: "Waiting for signal",
-          text: "Open VIOLET in CS2 and turn on Web radar in the Misc tab. This page updates by itself.",
+          text: "Open VIOLET in CS2 or Deadlock and turn on Web radar in the Radar tab. This page updates by itself.",
         };
   }
 
@@ -464,7 +480,17 @@ export function RadarRoom({ code }: { code: string }) {
           <section className="radar-board" aria-label="Radar map">
             <div className="panel-bar">
               <span>{map ? map.name : fresh ? (radar?.map ?? "Unknown map") : "No map yet"}</span>
-              <span>{fresh && radar ? (radar.bomb ? "C4 PLANTED" : "NO BOMB") : "AWAITING FEED"}</span>
+              <span>
+                {deadlock
+                  ? fresh
+                    ? "LIVE FEED"
+                    : "AWAITING FEED"
+                  : fresh && radar
+                    ? radar.bomb
+                      ? "C4 PLANTED"
+                      : "NO BOMB"
+                    : "AWAITING FEED"}
+              </span>
             </div>
 
             <div className="radar-stage">
@@ -479,9 +505,18 @@ export function RadarRoom({ code }: { code: string }) {
 
             <div className="radar-legend">
               <span><i className="radar-key is-me" aria-hidden="true" /> You</span>
-              <span><i className="radar-key" aria-hidden="true" /> Counter-Terrorist</span>
-              <span><i className="radar-key is-t" aria-hidden="true" /> Terrorist</span>
-              <span><i className="radar-key is-bomb" aria-hidden="true" /> Bomb</span>
+              {deadlock ? (
+                <>
+                  <span><i className="radar-key" aria-hidden="true" /> Sapphire</span>
+                  <span><i className="radar-key is-t" aria-hidden="true" /> Amber</span>
+                </>
+              ) : (
+                <>
+                  <span><i className="radar-key" aria-hidden="true" /> Counter-Terrorist</span>
+                  <span><i className="radar-key is-t" aria-hidden="true" /> Terrorist</span>
+                  <span><i className="radar-key is-bomb" aria-hidden="true" /> Bomb</span>
+                </>
+              )}
             </div>
           </section>
 
@@ -502,22 +537,34 @@ export function RadarRoom({ code }: { code: string }) {
               </div>
               <div>
                 <dt>Your health</dt>
-                <dd>{fresh && radar ? `${clampHealth(radar.me.hp)} HP` : "—"}</dd>
+                <dd>
+                  {fresh && radar
+                    ? `${clampHealth(radar.me.hp)}${deadlock ? "%" : " HP"}`
+                    : "—"}
+                </dd>
               </div>
               <div>
                 <dt>Players</dt>
-                <dd>{fresh && radar ? `${tCount} T · ${ctCount} CT` : "—"}</dd>
+                <dd>
+                  {fresh && radar
+                    ? deadlock
+                      ? `${tCount} Amber · ${ctCount} Sapphire`
+                      : `${tCount} T · ${ctCount} CT`
+                    : "—"}
+                </dd>
               </div>
-              <div>
-                <dt>Bomb</dt>
-                <dd>{fresh && radar ? (radar.bomb ? "Planted" : "Not planted") : "—"}</dd>
-              </div>
+              {!deadlock && (
+                <div>
+                  <dt>Bomb</dt>
+                  <dd>{fresh && radar ? (radar.bomb ? "Planted" : "Not planted") : "—"}</dd>
+                </div>
+              )}
             </dl>
 
             {fresh && radar ? (
               <div className="radar-teams">
-                <TeamRoster team={2} players={radar.players} />
-                <TeamRoster team={3} players={radar.players} />
+                <TeamRoster team={2} players={radar.players} deadlock={deadlock} />
+                <TeamRoster team={3} players={radar.players} deadlock={deadlock} />
               </div>
             ) : (
               <p className="radar-empty">Rosters appear when live data arrives.</p>

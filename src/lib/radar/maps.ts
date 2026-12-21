@@ -1,6 +1,8 @@
-// CS2 map radar data. The images come from the game's own overhead maps
-// (public/radar/<map>.png, 1024 x 1024) and the numbers are the overview
-// transform from resource/overviews/<map>.txt (pos_x, pos_y, scale).
+// Radar map data for CS2 and Deadlock. The images live in public/radar/<map>.png
+// (1024 x 1024). CS2 numbers come from resource/overviews/<map>.txt
+// (pos_x, pos_y, scale). Deadlock's dl_midtown uses the same fixed bounds as
+// the game minimap: x/y in +/-10752, which gives posX=-10752, posY=10752,
+// scale=(2 * 10752) / 1024 = 21.
 //
 // World to radar pixel (1024 x 1024 image):
 //   px = (x - posX) / scale
@@ -15,6 +17,8 @@ export type RadarMap = {
   posX: number;
   posY: number;
   scale: number;
+  /** Game the map belongs to. Omitted means CS2. */
+  game?: "cs2" | "deadlock";
   /** Some maps have a second floor. Positions on it use the same x/y math. */
   twoLevel?: boolean;
 };
@@ -32,6 +36,7 @@ const maps: readonly RadarMap[] = [
   { id: "de_overpass", name: "Overpass", image: "/radar/de_overpass.png", posX: -4831, posY: 1781, scale: 5.2 },
   { id: "de_train", name: "Train", image: "/radar/de_train.png", posX: -2308, posY: 2078, scale: 4.082077, twoLevel: true },
   { id: "de_vertigo", name: "Vertigo", image: "/radar/de_vertigo.png", posX: -3168, posY: 1762, scale: 4, twoLevel: true },
+  { id: "dl_midtown", name: "Midtown", image: "/radar/dl_midtown.png", posX: -10752, posY: 10752, scale: 21, game: "deadlock" },
 ];
 
 const byId = new Map(maps.map((map) => [map.id, map]));
