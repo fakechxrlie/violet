@@ -5,14 +5,18 @@ import { Icon } from "@/components/brand";
 import {
   BUILD_PRODUCTS,
   deleteBuild,
+  deletePack,
   downloadUrl,
   formatBuildDate,
   formatBytes,
   listBuilds,
+  listPacks,
   uploadBuild,
+  uploadPack,
   type BuildProduct,
   type BuildProductId,
   type BuildRow,
+  type PackGroup,
 } from "@/lib/builds";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -232,7 +236,218 @@ function BuildPane({ game }: { game: BuildProduct }) {
           ))}
         </ul>
       )}
+
+      <PackSection game={game} />
     </>
+  );
+}
+
+// Add-on pack: extra .zip parts the loader installs next to the game (for
+// example the CS2 Emote Pack). The newest version is served after the DLL.
+function PackSection({ game }: { game: BuildProduct }) {
+  const [packs, setPacks] = useState<PackGroup[] | null>(null);
+  const [version, setVersion] = useState("");
+  const [notes, setNotes] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [armedVersion, setArmedVersion] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const refresh = () => setReloadToken((value) => value + 1);
+
+  useEffect(() => {
+    let active = true;
+
+    const load = async () => {
+      try {
+        const next = await listPacks(supabaseBrowser(), game.product);
+        if (!active) return;
+        setPacks(next);
+      } catch (err) {
+        if (!active) return;
+        setPacks([]);
+        setError(err instanceof Error ? err.message : "Could not load add-on packs.");
+      }
+    };
+
+    void load();
+
+    return () => {
+      active = false;
+    };
+  }, [game.product, reloadToken]);
+
+  async function handleUpload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+
+    setError(null);
+    setNotice(null);
+    if (files.length === 0) {
+      setError("Choose one or more .zip files first.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const supabase = supabaseBrowser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) throw new Error("Sign in again to upload packs.");
+
+      const saved = await uploadPack(supabase, user, { product: game.product, version, notes, files });
+      setNotice(
+        `Uploaded ${game.label} add-on pack ${saved.version} (${saved.files.length} file${
+          saved.files.length === 1 ? "" : "s"
+        }).`,
+      );
+      setVersion("");
+      setNotes("");
+      setFiles([]);
+      if (fileRef.current) fileRef.current.value = "";
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete(pack: PackGroup) {
+    if (armedVersion !== pack.version) {
+      setArmedVersion(pack.version);
+      return;
+    }
+
+    setArmedVersion(null);
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await deletePack(supabaseBrowser(), pack);
+      setNotice(`Deleted add-on pack ${pack.version}.`);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="pack-section">
+      <div className="build-pane-head">
+        <h3>{game.label} add-on pack</h3>
+        <span>{packs ? `${String(packs.length).padStart(2, "0")} TOTAL` : "LOADING"}</span>
+      </div>
+      <p className="order-note">
+        Extra files the loader installs with the game. The CS2 Emote Pack is one .zip per part, 50 MB or less each;
+        the files unpack into the game&apos;s csgo\emotes folder.
+      </p>
+
+      <form className="builds-form" onSubmit={handleUpload}>
+        <div className="builds-grid">
+          <label className="field">
+            <span className="field-label">Version</span>
+            <input
+              type="text"
+              value={version}
+              maxLength={32}
+              placeholder="1.0.0"
+              onChange={(event) => setVersion(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Pack .zip parts <span className="field-optional">max 50 MB each</span>
+            </span>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".zip"
+              multiple
+              onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
+            />
+          </label>
+        </div>
+
+        <label className="field">
+          <span className="field-label">
+            Notes <span className="field-optional">optional</span>
+          </span>
+          <input
+            type="text"
+            value={notes}
+            maxLength={200}
+            placeholder="What is in this pack"
+            onChange={(event) => setNotes(event.target.value)}
+          />
+        </label>
+
+        {error && (
+          <p className="order-error" role="alert">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="order-note" role="status">
+            {notice}
+          </p>
+        )}
+
+        <div className="builds-actions">
+          <button className="order-action" type="submit" disabled={busy}>
+            {busy ? "Uploading…" : `Upload ${game.label} pack`} <Icon name="download" />
+          </button>
+          <span className="order-note">The loader gets the newest pack after its license check.</span>
+        </div>
+      </form>
+
+      {packs === null ? (
+        <p className="dashboard-loading" role="status">
+          Loading {game.label} add-on packs…
+        </p>
+      ) : packs.length === 0 ? (
+        <div className="empty-state">
+          <h3>No {game.label} add-on pack yet.</h3>
+          <p>Upload the pack .zip parts and tag them with a version.</p>
+        </div>
+      ) : (
+        <ul className="order-list">
+          {packs.map((pack) => (
+            <li className="build-row" key={pack.version}>
+              <div className="order-card-top">
+                <span className="order-title">
+                  {game.label} pack · {pack.version}
+                </span>
+                <span className="order-ref">{formatBytes(pack.size_bytes)}</span>
+              </div>
+              <span className="order-meta">
+                <span className="order-price">
+                  {pack.files.length} file{pack.files.length === 1 ? "" : "s"}
+                </span>
+                <span>Uploaded {formatBuildDate(pack.created_at)}</span>
+              </span>
+              {pack.notes && <p className="order-note">{pack.notes}</p>}
+              <div className="order-actions">
+                <button
+                  className="order-action order-action-quiet"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleDelete(pack)}
+                >
+                  {busy ? "Deleting…" : armedVersion === pack.version ? "Confirm delete" : "Delete"}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -81,6 +81,89 @@ type BuildRecord = {
   sha256: string;
 };
 
+type PackRecord = {
+  file_name: string;
+  storage_path: string;
+  sha256: string;
+  part_index: number;
+};
+
+// Short-lived signed link for a file in the private `builds` bucket, or null.
+async function signStorageObject(db: { url: string; key: string }, storagePath: string): Promise<string | null> {
+  const encodedPath = storagePath
+    .split("/")
+    .map((part) => encodeURIComponent(part))
+    .join("/");
+
+  let signReply: Response;
+  try {
+    signReply = await fetch(`${db.url}/storage/v1/object/sign/builds/${encodedPath}`, {
+      method: "POST",
+      headers: authHeaders(db.key),
+      body: JSON.stringify({ expiresIn: SIGN_EXPIRES_IN }),
+      cache: "no-store",
+    });
+  } catch {
+    return null;
+  }
+
+  let signed: { signedURL?: string } | null = null;
+  try {
+    signed = (await signReply.json()) as { signedURL?: string };
+  } catch {
+    signed = null;
+  }
+
+  if (!signReply.ok || !signed?.signedURL) return null;
+  return signed.signedURL.startsWith("http") ? signed.signedURL : `${db.url}/storage/v1${signed.signedURL}`;
+}
+
+// Newest add-on pack for this game: its version and one signed link per .zip
+// part, in part order. No pack (or an older database without the packs table)
+// gives an empty list, so the DLL download still works.
+async function signNewestPack(
+  db: { url: string; key: string },
+  product: string,
+): Promise<{ version: string; parts: { file_name: string; sha256: string; url: string }[] }> {
+  const latestQuery = new URLSearchParams({
+    product: `eq.${product}`,
+    select: "version",
+    order: "created_at.desc",
+    limit: "1",
+  });
+  const latestReply = await fetch(`${db.url}/rest/v1/packs?${latestQuery.toString()}`, {
+    headers: authHeaders(db.key),
+    cache: "no-store",
+  });
+  if (!latestReply.ok) return { version: "", parts: [] };
+  const latestRows = (await latestReply.json()) as { version?: string }[];
+  const version = Array.isArray(latestRows) && latestRows[0]?.version ? String(latestRows[0].version) : "";
+  if (!version) return { version: "", parts: [] };
+
+  const partsQuery = new URLSearchParams({
+    product: `eq.${product}`,
+    version: `eq.${version}`,
+    select: "file_name,storage_path,sha256,part_index",
+    order: "part_index.asc",
+  });
+  const partsReply = await fetch(`${db.url}/rest/v1/packs?${partsQuery.toString()}`, {
+    headers: authHeaders(db.key),
+    cache: "no-store",
+  });
+  if (!partsReply.ok) return { version: "", parts: [] };
+  const rows = (await partsReply.json()) as PackRecord[];
+  if (!Array.isArray(rows)) return { version: "", parts: [] };
+
+  const parts: { file_name: string; sha256: string; url: string }[] = [];
+  for (const row of rows) {
+    if (!row?.storage_path) return { version: "", parts: [] };
+    const url = await signStorageObject(db, row.storage_path);
+    if (!url) return { version: "", parts: [] };
+    parts.push({ file_name: row.file_name, sha256: row.sha256, url });
+  }
+  return { version, parts };
+}
+
 export async function POST(request: Request) {
   let body: { license_key?: unknown; device_id?: unknown; product?: unknown };
   try {
@@ -180,37 +263,29 @@ export async function POST(request: Request) {
   }
 
   // Short-lived signed link for the private bucket.
-  const encodedPath = build.storage_path
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/");
-
-  let signReply: Response;
-  try {
-    signReply = await fetch(`${db.url}/storage/v1/object/sign/builds/${encodedPath}`, {
-      method: "POST",
-      headers: authHeaders(db.key),
-      body: JSON.stringify({ expiresIn: SIGN_EXPIRES_IN }),
-      cache: "no-store",
-    });
-  } catch {
-    return fail("storage_unreachable", "Could not reach build storage.", 502);
-  }
-
-  let signed: { signedURL?: string } | null = null;
-  try {
-    signed = (await signReply.json()) as { signedURL?: string };
-  } catch {
-    signed = null;
-  }
-
-  if (!signReply.ok || !signed?.signedURL) {
+  const url = await signStorageObject(db, build.storage_path);
+  if (!url) {
     return fail("sign_failed", "Could not create a download link.", 502);
   }
 
-  const url = signed.signedURL.startsWith("http")
-    ? signed.signedURL
-    : `${db.url}/storage/v1${signed.signedURL}`;
+  // Add-on pack (optional): newest version for this game, one link per part.
+  let pack: { version: string; parts: { file_name: string; sha256: string; url: string }[] } = { version: "", parts: [] };
+  try {
+    pack = await signNewestPack(db, game.product);
+  } catch {
+    pack = { version: "", parts: [] };
+  }
+
+  // Pack fields are flat strings: the loader reads them with a simple field scan.
+  const packFields: Record<string, string> = {
+    pack_version: pack.version,
+    pack_parts: String(pack.parts.length),
+  };
+  pack.parts.forEach((part, index) => {
+    packFields[`pack_name_${index}`] = part.file_name;
+    packFields[`pack_sha_${index}`] = part.sha256;
+    packFields[`pack_url_${index}`] = part.url;
+  });
 
   return reply(
     {
@@ -223,6 +298,7 @@ export async function POST(request: Request) {
       sha256: build.sha256,
       url,
       expires_in: SIGN_EXPIRES_IN,
+      ...packFields,
     },
     200,
   );

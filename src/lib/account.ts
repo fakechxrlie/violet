@@ -11,7 +11,7 @@ export const TEST_ACCOUNT = {
   password: "password123",
 } as const;
 
-export type OrderStatus = "payment_required" | "cancelled";
+export type OrderStatus = "payment_required" | "processing" | "paid" | "cancelled";
 
 export type Order = {
   id: string;
@@ -25,6 +25,8 @@ export type Order = {
   createdAt: string;
   expiresAt: string;
   cancelledAt: string | null;
+  processingAt: string | null;
+  paidAt: string | null;
 };
 
 // An order stays payable for three hours from the moment it is placed.
@@ -59,10 +61,12 @@ export type OrderRow = {
   created_at: string;
   expires_at: string;
   cancelled_at: string | null;
+  processing_at: string | null;
+  paid_at: string | null;
 };
 
 export const ORDER_COLUMNS =
-  "reference, edition, license, edition_name, license_name, price, status, checkout_url, created_at, expires_at, cancelled_at";
+  "reference, edition, license, edition_name, license_name, price, status, checkout_url, created_at, expires_at, cancelled_at, processing_at, paid_at";
 
 export function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -106,6 +110,8 @@ export function toOrder(row: OrderRow): Order {
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     cancelledAt: row.cancelled_at,
+    processingAt: row.processing_at,
+    paidAt: row.paid_at,
   };
 }
 
@@ -121,6 +127,8 @@ export function isOrderPayable(order: Order, now = Date.now()) {
 
 export function orderStatusLabel(order: Order, now = Date.now()) {
   if (order.status === "cancelled") return "Cancelled";
+  if (order.status === "processing") return "Processing";
+  if (order.status === "paid") return "Paid";
   return isOrderExpired(order, now) ? "Expired" : "Payment required";
 }
 

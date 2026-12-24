@@ -7,6 +7,8 @@ create extension if not exists pgcrypto;
 -- Orders: one row per licence. `reference` is the short id shown in the UI.
 -- `expires_at` is the 3-hour payment window: an order past it is never payable,
 -- even before its row has been flipped to 'cancelled'.
+-- Status moves from payment_required to processing (Paddle transaction.paid)
+-- and then to paid (Paddle transaction.completed).
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
   reference text not null unique
@@ -29,10 +31,13 @@ alter table public.orders add column if not exists checkout_url text;
 alter table public.orders
   add column if not exists expires_at timestamptz not null default now() + interval '3 hours';
 alter table public.orders add column if not exists cancelled_at timestamptz;
+alter table public.orders add column if not exists paddle_transaction_id text;
+alter table public.orders add column if not exists processing_at timestamptz;
+alter table public.orders add column if not exists paid_at timestamptz;
 
 alter table public.orders drop constraint if exists orders_status_check;
 alter table public.orders add constraint orders_status_check
-  check (status in ('payment_required', 'cancelled'));
+  check (status in ('payment_required', 'processing', 'paid', 'cancelled'));
 
 create index if not exists orders_user_id_created_at_idx
   on public.orders (user_id, created_at desc);
@@ -196,6 +201,39 @@ create policy "builds objects deletable by owner"
   on storage.objects for delete
   to authenticated
   using (bucket_id = 'builds' and public.is_owner());
+
+-- Add-on packs: extra files shipped with a game build, for example the CS2
+-- Emote Pack (the `emotes` folder with the dance model, icons and music).
+-- A pack can be several .zip parts; they share product and version and are
+-- extracted in part_index order. Files live in the same private `builds`
+-- bucket under packs/<product>/<version>/.
+create table if not exists public.packs (
+  id uuid primary key default gen_random_uuid(),
+  product text not null,
+  version text not null,
+  part_index integer not null default 1,
+  file_name text not null,
+  storage_path text not null unique,
+  size_bytes bigint not null default 0,
+  sha256 text not null default '',
+  notes text not null default '',
+  uploaded_by uuid references auth.users (id) on delete set null,
+  uploaded_by_email text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists packs_product_version_part_idx
+  on public.packs (product, version, part_index);
+create index if not exists packs_created_at_idx on public.packs (created_at desc);
+
+alter table public.packs enable row level security;
+
+drop policy if exists "packs are managed by the owner" on public.packs;
+create policy "packs are managed by the owner"
+  on public.packs for all
+  to authenticated
+  using (public.is_owner())
+  with check (public.is_owner());
 
 -- Public update history for the landing page. The view exposes only safe
 -- fields (product, version, notes, created_at) and runs as its owner, so the

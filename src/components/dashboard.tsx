@@ -7,6 +7,7 @@ import { useAccount } from "@/components/account-provider";
 import { ChromePinwheel, Icon } from "@/components/brand";
 import { BuildsPanel } from "@/components/builds-panel";
 import type { CancelOrderResult } from "@/app/actions/orders";
+import { PaymentDialog } from "@/components/payment-dialog";
 import { formatDate, formatRemaining, isOrderPayable, orderRemaining, orderStatusLabel, type Order } from "@/lib/account";
 
 const baseSections = [
@@ -37,21 +38,31 @@ function DashboardMasthead() {
 
 function OrderRow({
   order,
+  email,
   now,
   onCancel,
 }: {
   order: Order;
+  email: string;
   now: number;
   onCancel: (reference: string) => Promise<CancelOrderResult>;
 }) {
   const [open, setOpen] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState(false);
 
   const payable = isOrderPayable(order, now);
   const remaining = orderRemaining(order, now);
   const label = orderStatusLabel(order, now);
+  const badgeClass =
+    order.status === "cancelled"
+      ? " is-cancelled"
+      : order.status === "processing"
+        ? " is-processing"
+        : order.status === "paid"
+          ? " is-paid"
+          : "";
 
   async function handleCancel() {
     if (pending) return;
@@ -76,7 +87,7 @@ function OrderRow({
         <span className="order-card-top">
           <span className="order-ref">{order.id}</span>
           <span className="order-tags">
-            <span className={`status-badge${order.status === "cancelled" ? " is-cancelled" : ""}`}>{label}</span>
+            <span className={`status-badge${badgeClass}`}>{label}</span>
             <span className="order-toggle-mark" aria-hidden="true" />
           </span>
         </span>
@@ -112,6 +123,18 @@ function OrderRow({
               <dd className="order-countdown">{formatRemaining(remaining)} left</dd>
             </div>
           )}
+          {order.processingAt && (
+            <div>
+              <dt>Payment received</dt>
+              <dd>{formatDate(order.processingAt)}</dd>
+            </div>
+          )}
+          {order.paidAt && (
+            <div>
+              <dt>Paid</dt>
+              <dd>{formatDate(order.paidAt)}</dd>
+            </div>
+          )}
           {order.status === "cancelled" && (
             <div>
               <dt>Cancelled</dt>
@@ -122,15 +145,9 @@ function OrderRow({
 
         {payable && (
           <div className="order-actions">
-            {order.checkoutUrl ? (
-              <a className="order-action" href={order.checkoutUrl} target="_blank" rel="noreferrer">
-                Pay now <Icon name="right" />
-              </a>
-            ) : (
-              <button className="order-action" type="button" onClick={() => setNotice(true)}>
-                Pay now <Icon name="right" />
-              </button>
-            )}
+            <button className="order-action" type="button" onClick={() => setPayOpen(true)}>
+              Pay now <Icon name="right" />
+            </button>
             <button
               className="order-action order-action-quiet"
               type="button"
@@ -142,26 +159,36 @@ function OrderRow({
           </div>
         )}
 
-        {notice && (
-          <p className="order-note" role="status">
-            Checkout isn’t connected yet, so this order can’t take a payment.
-          </p>
-        )}
-
         {!payable && order.status === "payment_required" && (
           <p className="order-note" role="status">
             The payment window closed and this order is no longer payable.
           </p>
         )}
 
+        {order.status === "processing" && (
+          <p className="order-note order-note-processing" role="status">
+            Payment received. Paddle is still processing it.
+          </p>
+        )}
+
+        {order.status === "paid" && (
+          <p className="order-note order-note-paid" role="status">
+            Payment cleared.
+          </p>
+        )}
+
         {error && <p className="order-error" role="alert">{error}</p>}
       </div>
+
+      {payOpen && (
+        <PaymentDialog order={order} email={email} onClose={() => setPayOpen(false)} />
+      )}
     </li>
   );
 }
 
 export function Dashboard() {
-  const { account, ready, signOut, updateName, cancelOrder } = useAccount();
+  const { account, ready, signOut, updateName, cancelOrder, refreshAccount } = useAccount();
   const router = useRouter();
   const [selectedSection, setSection] = useState<Section>("orders");
   const [saved, setSaved] = useState(false);
@@ -177,6 +204,7 @@ export function Dashboard() {
   const [now, setNow] = useState(() => Date.now());
   const cancelRequested = useRef<Set<string>>(new Set());
   const hasPayableOrders = account ? account.orders.some((order) => isOrderPayable(order, now)) : false;
+  const hasProcessingOrders = account ? account.orders.some((order) => order.status === "processing") : false;
 
   useEffect(() => {
     if (!hasPayableOrders || section !== "orders") return;
@@ -184,6 +212,14 @@ export function Dashboard() {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [hasPayableOrders, section]);
+
+  // Keep checking while Paddle finishes processing a payment.
+  useEffect(() => {
+    if (!hasProcessingOrders || section !== "orders") return;
+
+    const timer = window.setInterval(() => void refreshAccount(), 5000);
+    return () => window.clearInterval(timer);
+  }, [hasProcessingOrders, section, refreshAccount]);
 
   useEffect(() => {
     if (!account) return;
@@ -319,7 +355,7 @@ export function Dashboard() {
                     ) : (
                       <ul className="order-list">
                         {account.orders.map((order) => (
-                          <OrderRow key={order.id} order={order} now={now} onCancel={cancelOrder} />
+                          <OrderRow key={order.id} order={order} email={account.email} now={now} onCancel={cancelOrder} />
                         ))}
                       </ul>
                     )}

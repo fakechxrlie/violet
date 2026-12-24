@@ -14,6 +14,7 @@ import {
   type BuildUpdate,
 } from "@/lib/builds";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { paddleConfigured } from "@/lib/paddle";
 import { displayValue, editions, licenses, pitch, publicUrl, violet, type EditionId, type LicenseId } from "@/lib/violet";
 
 type CheckoutStep = "configure" | "auth" | "signin";
@@ -76,9 +77,7 @@ const principles = [
 ] as const;
 
 const downloadUrl = publicUrl(violet.downloadUrl);
-const hasCheckout = licenses.some((license) =>
-  editions.some((edition) => publicUrl(license.checkoutUrl[edition.id])),
-);
+const hasCheckout = paddleConfigured();
 
 function SectionLabel({ number, children }: { number: string; children: ReactNode }) {
   return (
@@ -303,7 +302,6 @@ export function VioletSite() {
   const router = useRouter();
   const edition = editions.find(({ id }) => id === selectedEdition) ?? editions[0];
   const license = licenses.find(({ id }) => id === selectedLicense) ?? licenses[0];
-  const checkoutUrl = publicUrl(license.checkoutUrl[edition.id]);
 
   function openCheckout() {
     setAuthPurpose("checkout");
@@ -328,7 +326,7 @@ export function VioletSite() {
     requestAnimationFrame(() => checkoutTitle.current?.focus({ preventScroll: true }));
   }
 
-  // Payment is not connected yet, so the order is recorded as awaiting payment.
+  // The order is saved first. Payment starts from the dashboard.
   async function completeOrder() {
     const result = await placeOrder({ edition: edition.id, license: license.id });
 
@@ -342,14 +340,7 @@ export function VioletSite() {
       return;
     }
 
-    // Close the dialog first so the portal never opens behind it.
     checkout.current?.close();
-
-    if (checkoutUrl) {
-      window.location.assign(checkoutUrl);
-      return;
-    }
-
     router.push("/dashboard");
   }
 

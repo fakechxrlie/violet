@@ -28,6 +28,7 @@ type AccountContextValue = {
   signOut: () => Promise<void>;
   placeOrder: (input: { edition: EditionId; license: LicenseId }) => Promise<PlaceOrderResult>;
   cancelOrder: (reference: string) => Promise<CancelOrderResult>;
+  refreshAccount: () => Promise<void>;
   updateName: (name: string) => Promise<void>;
 };
 
@@ -66,6 +67,36 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       data.subscription.unsubscribe();
     };
   }, []);
+
+  const refreshAccount = useCallback<AccountContextValue["refreshAccount"]>(async () => {
+    try {
+      const next = await currentAccount(supabaseBrowser());
+      setAccount(next);
+    } catch (error) {
+      console.error("Could not load the account:", error);
+    }
+  }, []);
+
+  // Paddle checkout fires checkout.completed when the payment is submitted.
+  // The order webhook may take a moment to move the order to processing and
+  // then paid, so refresh the account a few times after that event.
+  useEffect(() => {
+    const timers: number[] = [];
+    const handlePaddleEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ name?: string }>).detail;
+      if (detail?.name !== "checkout.completed") return;
+
+      for (const delay of [1000, 3000, 7000]) {
+        timers.push(window.setTimeout(() => void refreshAccount(), delay));
+      }
+    };
+
+    window.addEventListener("violet:paddle-event", handlePaddleEvent);
+    return () => {
+      window.removeEventListener("violet:paddle-event", handlePaddleEvent);
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [refreshAccount]);
 
   const signUp = useCallback<AccountContextValue["signUp"]>(async (input) => {
     const result = await signUpWithPassword(supabaseBrowser(), input);
@@ -123,8 +154,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AccountContextValue>(
-    () => ({ account, ready, signUp, signIn, signOut, placeOrder, cancelOrder, updateName }),
-    [account, ready, signUp, signIn, signOut, placeOrder, cancelOrder, updateName],
+    () => ({ account, ready, signUp, signIn, signOut, placeOrder, cancelOrder, refreshAccount, updateName }),
+    [account, ready, signUp, signIn, signOut, placeOrder, cancelOrder, refreshAccount, updateName],
   );
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;

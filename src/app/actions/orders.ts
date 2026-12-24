@@ -2,7 +2,7 @@
 
 import { ORDER_COLUMNS, toOrder, type Order, type OrderRow } from "@/lib/account";
 import { supabaseServer } from "@/lib/supabase/server";
-import { editions, licenses, publicUrl, type EditionId, type LicenseId } from "@/lib/violet";
+import { editions, licenses, type EditionId, type LicenseId } from "@/lib/violet";
 
 export type PlaceOrderResult =
   | { ok: true; order: Order }
@@ -37,7 +37,7 @@ export async function placeOrder(input: {
       license_name: license.name,
       price: license.price[edition.id],
       status: "payment_required",
-      checkout_url: publicUrl(license.checkoutUrl[edition.id]),
+      checkout_url: null,
     })
     .select(ORDER_COLUMNS)
     .single();
