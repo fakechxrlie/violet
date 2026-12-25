@@ -17,6 +17,7 @@ import {
   type BuildProductId,
   type BuildRow,
   type PackGroup,
+  type PackUploadProgress,
 } from "@/lib/builds";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -251,6 +252,7 @@ function PackSection({ game }: { game: BuildProduct }) {
   const [files, setFiles] = useState<File[]>([]);
   const [reloadToken, setReloadToken] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<PackUploadProgress | null>(null);
   const [armedVersion, setArmedVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -292,6 +294,12 @@ function PackSection({ game }: { game: BuildProduct }) {
     }
 
     setBusy(true);
+    setProgress({
+      partIndex: 0,
+      partCount: files.length,
+      loadedBytes: 0,
+      totalBytes: files.reduce((sum, file) => sum + file.size, 0),
+    });
     try {
       const supabase = supabaseBrowser();
       const {
@@ -299,7 +307,12 @@ function PackSection({ game }: { game: BuildProduct }) {
       } = await supabase.auth.getUser();
       if (!user) throw new Error("Sign in again to upload packs.");
 
-      const saved = await uploadPack(supabase, user, { product: game.product, version, notes, files });
+      const saved = await uploadPack(
+        supabase,
+        user,
+        { product: game.product, version, notes, files },
+        (next) => setProgress(next),
+      );
       setNotice(
         `Uploaded ${game.label} add-on pack ${saved.version} (${saved.files.length} file${
           saved.files.length === 1 ? "" : "s"
@@ -313,9 +326,15 @@ function PackSection({ game }: { game: BuildProduct }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
+      setProgress(null);
       setBusy(false);
     }
   }
+
+  const uploadPercent =
+    progress && progress.totalBytes > 0
+      ? Math.min(100, Math.round((progress.loadedBytes / progress.totalBytes) * 100))
+      : 0;
 
   async function handleDelete(pack: PackGroup) {
     if (armedVersion !== pack.version) {
@@ -346,7 +365,8 @@ function PackSection({ game }: { game: BuildProduct }) {
       </div>
       <p className="order-note">
         Extra files the loader installs with the game. The CS2 Emote Pack is one .zip per part, 50 MB or less each;
-        the files unpack into the game&apos;s csgo\emotes folder.
+        the files unpack into the game&apos;s csgo\emotes folder. A large pack can take a few minutes to upload; keep
+        this tab open until it finishes.
       </p>
 
       <form className="builds-form" onSubmit={handleUpload}>
@@ -399,9 +419,28 @@ function PackSection({ game }: { game: BuildProduct }) {
           </p>
         )}
 
+        {progress && (
+          <div
+            className="pack-progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={uploadPercent}
+          >
+            <span style={{ width: `${uploadPercent}%` }} />
+          </div>
+        )}
+
         <div className="builds-actions">
           <button className="order-action" type="submit" disabled={busy}>
-            {busy ? "Uploading…" : `Upload ${game.label} pack`} <Icon name="download" />
+            {busy
+              ? progress
+                ? `Uploading… ${uploadPercent}% (${formatBytes(progress.loadedBytes)} of ${formatBytes(
+                    progress.totalBytes,
+                  )})`
+                : "Uploading…"
+              : `Upload ${game.label} pack`}{" "}
+            <Icon name="download" />
           </button>
           <span className="order-note">The loader gets the newest pack after its license check.</span>
         </div>

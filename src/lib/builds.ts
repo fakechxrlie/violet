@@ -1,4 +1,5 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { supabaseConfig } from "@/lib/supabase/config";
 
 // Builds are stored in a private Supabase Storage bucket. Row-level security
 // on both the bucket and the public.builds table only lets the owner account
@@ -266,10 +267,92 @@ export type UploadPackInput = {
   files: File[];
 };
 
+export type PackUploadProgress = {
+  partIndex: number;
+  partCount: number;
+  loadedBytes: number;
+  totalBytes: number;
+};
+
+// Uploads of the big pack parts run a few at a time so one slow connection
+// does not block the rest. Each part is also retried once on a network error.
+const PACK_UPLOAD_CONCURRENCY = 3;
+const PACK_PART_ATTEMPTS = 2;
+
+class PartUploadError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "PartUploadError";
+    this.status = status;
+  }
+}
+
+function encodeStoragePath(path: string) {
+  return path
+    .split("/")
+    .map((part) => encodeURIComponent(part))
+    .join("/");
+}
+
+// One part is sent straight to Supabase Storage with XMLHttpRequest so the UI
+// can show real byte progress. `x-upsert: true` replaces a part left behind by
+// an earlier interrupted upload of the same version.
+function uploadStoragePart(options: {
+  url: string;
+  key: string;
+  accessToken: string;
+  path: string;
+  file: File;
+  onProgress: (loaded: number) => void;
+}): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      "POST",
+      `${options.url}/storage/v1/object/${BUILDS_BUCKET}/${encodeStoragePath(options.path)}`,
+    );
+    xhr.setRequestHeader("Authorization", `Bearer ${options.accessToken}`);
+    xhr.setRequestHeader("apikey", options.key);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("x-upsert", "true");
+    xhr.setRequestHeader("cache-control", "0");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) options.onProgress(event.loaded);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        options.onProgress(options.file.size);
+        resolve();
+        return;
+      }
+      let message = `server answered HTTP ${xhr.status}`;
+      try {
+        const body = JSON.parse(xhr.responseText) as { message?: string; error?: string };
+        if (body.message) message = body.message;
+        else if (body.error) message = body.error;
+      } catch {
+        // Keep the HTTP status text.
+      }
+      if (xhr.status === 413) {
+        message = "the file is larger than the 50 MB limit";
+      } else if (xhr.status === 401 || xhr.status === 403) {
+        message = "the site refused the upload. Sign out and sign in again as the owner account";
+      }
+      reject(new PartUploadError(message, xhr.status));
+    };
+    xhr.onerror = () => reject(new PartUploadError("the connection dropped", 0));
+    xhr.onabort = () => reject(new PartUploadError("the upload was aborted", 0));
+    xhr.ontimeout = () => reject(new PartUploadError("the upload timed out", 0));
+    xhr.send(options.file);
+  });
+}
+
 export async function uploadPack(
   supabase: SupabaseClient,
   user: User,
   input: UploadPackInput,
+  onProgress?: (progress: PackUploadProgress) => void,
 ): Promise<PackGroup> {
   const product = sanitizeSegment(input.product);
   const version = sanitizeSegment(input.version);
@@ -293,41 +376,119 @@ export async function uploadPack(
     };
   });
 
-  const uploaded: string[] = [];
-  const rows: PackFileRow[] = [];
-
-  for (const part of prepared) {
-    const sha256 = await sha256Hex(await part.file.arrayBuffer());
-    const { error: uploadError } = await supabase.storage.from(BUILDS_BUCKET).upload(part.path, part.file, {
-      upsert: false,
-      contentType: "application/octet-stream",
-      cacheControl: "0",
-    });
-
-    if (uploadError) {
-      if (uploaded.length > 0) await supabase.storage.from(BUILDS_BUCKET).remove(uploaded);
-      if (/already exists|duplicate/i.test(uploadError.message)) {
-        throw new Error("That pack version already exists. Use a new version instead.");
-      }
-      console.error("Could not upload pack file:", uploadError.message);
-      throw new Error("Upload was refused. Only the owner account can upload packs.");
-    }
-    uploaded.push(part.path);
-
-    rows.push({
-      id: "",
-      product,
-      version,
-      part_index: part.partIndex,
-      file_name: part.fileName,
-      storage_path: part.path,
-      size_bytes: part.file.size,
-      sha256,
-      notes: input.notes.trim().slice(0, 500),
-      uploaded_by_email: user.email ?? "",
-      created_at: new Date().toISOString(),
-    });
+  // A finished pack has rows in public.packs. If they exist, this version is
+  // already done; the upload must not overwrite it part by part.
+  const { data: existing, error: existingError } = await supabase
+    .from("packs")
+    .select("id")
+    .eq("product", product)
+    .eq("version", version)
+    .limit(1);
+  if (existingError) {
+    console.error("Could not check existing packs:", existingError.message);
+    throw new Error("Could not check existing pack versions. Run supabase/schema.sql, then retry.");
   }
+  if (existing && existing.length > 0) {
+    throw new Error("That pack version already exists. Use a new version instead.");
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) throw new Error("Sign in again to upload packs.");
+  const { url, key } = supabaseConfig();
+
+  const totalBytes = prepared.reduce((sum, part) => sum + part.file.size, 0);
+  const loadedByPart = new Map<number, number>();
+  let notified = 0;
+  const reportProgress = (partIndex: number, loaded: number) => {
+    loadedByPart.set(partIndex, Math.min(loaded, prepared[partIndex - 1].file.size));
+    let loadedBytes = 0;
+    for (const value of loadedByPart.values()) loadedBytes += value;
+    // Limit repaints to about 8 per second.
+    const now = Date.now();
+    if (onProgress && (now - notified >= 125 || loadedBytes >= totalBytes)) {
+      notified = now;
+      onProgress({ partIndex, partCount: prepared.length, loadedBytes, totalBytes });
+    }
+  };
+
+  const uploaded: string[] = [];
+  const shaByPart = new Map<number, string>();
+  let firstError: Error | null = null;
+  let nextIndex = 0;
+
+  const uploadOne = async (index: number) => {
+    const part = prepared[index];
+    let lastError: Error = new PartUploadError("the upload failed", 0);
+    for (let attempt = 1; attempt <= PACK_PART_ATTEMPTS; attempt += 1) {
+      try {
+        await uploadStoragePart({
+          url,
+          key,
+          accessToken: session.access_token,
+          path: part.path,
+          file: part.file,
+          onProgress: (loaded) => reportProgress(part.partIndex, loaded),
+        });
+        shaByPart.set(part.partIndex, await sha256Hex(await part.file.arrayBuffer()));
+        uploaded.push(part.path);
+        return;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new PartUploadError("the upload failed", 0);
+        const status = err instanceof PartUploadError ? err.status : 0;
+        // Only retry network problems and server errors.
+        if (status >= 400 && status < 500) break;
+        if (attempt < PACK_PART_ATTEMPTS) {
+          loadedByPart.set(part.partIndex, 0);
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+      }
+    }
+    throw new PartUploadError(
+      `Part ${part.partIndex} of ${prepared.length} (${part.file.name}) failed: ${lastError.message}.`,
+      lastError instanceof PartUploadError ? lastError.status : 0,
+    );
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(PACK_UPLOAD_CONCURRENCY, prepared.length) }, async () => {
+      for (;;) {
+        if (firstError) return;
+        const index = nextIndex;
+        if (index >= prepared.length) return;
+        nextIndex += 1;
+        try {
+          await uploadOne(index);
+        } catch (err) {
+          if (!firstError) firstError = err instanceof Error ? err : new Error("Upload failed.");
+          return;
+        }
+      }
+    }),
+  );
+
+  if (firstError) {
+    // Remove any parts that did finish so a retry starts cleanly.
+    const uploadedPaths = [...uploaded];
+    if (uploadedPaths.length > 0) await supabase.storage.from(BUILDS_BUCKET).remove(uploadedPaths);
+    throw firstError;
+  }
+
+  const uploadedAt = new Date().toISOString();
+  const rows: PackFileRow[] = prepared.map((part) => ({
+    id: "",
+    product,
+    version,
+    part_index: part.partIndex,
+    file_name: part.fileName,
+    storage_path: part.path,
+    size_bytes: part.file.size,
+    sha256: shaByPart.get(part.partIndex) ?? "",
+    notes: input.notes.trim().slice(0, 500),
+    uploaded_by_email: user.email ?? "",
+    created_at: uploadedAt,
+  }));
 
   const { error } = await supabase.from("packs").insert(
     rows.map((row) => ({
@@ -347,15 +508,15 @@ export async function uploadPack(
   if (error) {
     console.error("Could not save the pack records:", error.message);
     await supabase.storage.from(BUILDS_BUCKET).remove(uploaded);
-    throw new Error("The files uploaded but their records could not be saved.");
+    throw new Error(`The files uploaded but their records could not be saved: ${error.message}`);
   }
 
   return {
     product,
     version,
     notes: input.notes.trim().slice(0, 500),
-    created_at: rows[0].created_at,
-    size_bytes: rows.reduce((sum, row) => sum + row.size_bytes, 0),
+    created_at: uploadedAt,
+    size_bytes: totalBytes,
     files: rows,
   };
 }

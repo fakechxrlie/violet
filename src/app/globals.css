@@ -2103,6 +2103,23 @@ button:not(:disabled) {
   margin-top: clamp(28px, 5vh, 48px);
 }
 
+.pack-progress {
+  width: 100%;
+  max-width: 640px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(186, 171, 202, .18);
+}
+
+.pack-progress span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--violet);
+  transition: width .2s linear;
+}
+
 .build-pane-head {
   display: flex;
   justify-content: space-between;
